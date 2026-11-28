@@ -1,1 +1,90 @@
-# ha-mg-smart-charging
+# HA MG Smart Charging
+
+A Home Assistant package and dashboard (**MG Charging**) to simplify charging your MG EV:
+- **Configurable Charge Limit (20%–100%, 5% steps)** with automatic charging stop when the target State of Charge (SoC) is reached.
+- **100% Override Toggle** to temporarily bypass the charge limit for full charges.
+- **Average AC Charging Power Learning** after completed sessions to estimate remaining charging time and finish time accurately, even before live power is reported.
+- **Clean Charging Dashboard** showing live battery & charging metrics, energy demand (net and from wall), and estimated completion time.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/dashboard.png" alt="MG Charing Dashboard" width="700" valign="top">
+</p>
+
+## Prerequisites
+
+1. A working MG / SAIC iSMART integration in Home Assistant (e.g., `sensor.<prefix>_state_of_charge`, `switch.<prefix>_charging`).
+2. Home Assistant packages enabled in `configuration.yaml`:
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+
+## Installation
+
+1. Copy `deploy.env.example` to `deploy.env`:
+   ```bash
+   cp deploy.env.example deploy.env
+   ```
+2. Edit `deploy.env` and set your `MG_PREFIX` (for example `mg_mg4_ev_urban`), target paths (`HA_PACKAGES_DIR`, optional `HA_DASHBOARDS_DIR`), optional `WALLBOX_SWITCH`, and `LANGUAGE` (`en` or `de`).
+   All entity IDs (`input_number.mg_charge_limit`, `binary_sensor.mg_charge_limit_armed`, etc.) remain identical across languages—only UI labels, dashboard text, and log/notification messages are localized. To switch languages later, simply change `LANGUAGE` in `deploy.env` and re-run the deploy script.
+3. Run the deployment script:
+   - **Windows (PowerShell):**
+     ```powershell
+     .\scripts\deploy.ps1
+     ```
+   - **Linux / macOS:**
+     ```bash
+     ./scripts/deploy.sh
+     ```
+4. Restart Home Assistant (or reload Automations, Template Entities, and Input Helpers).
+
+## Dashboard Setup
+
+Home Assistant does not automatically register YAML files placed in `dashboards/`. Choose one of these two options:
+
+- **Option A: UI / Storage Dashboard (Recommended, editable in UI)**
+  1. Leave `HA_DASHBOARDS_DIR=` empty in `deploy.env` so `deploy.ps1` copies the rendered YAML to your clipboard (or copy it from `build/mg_smart_charging_dashboard.yaml`).
+  2. In Home Assistant, go to **Settings → Dashboards → Add Dashboard → New dashboard from scratch** (e.g., `MG Charging`).
+  3. Open the new dashboard, click the **Edit (pencil)** icon → **⋮ (three dots) → Raw configuration editor**, paste the YAML, and save.
+
+- **Option B: YAML-Mode Dashboard (via `configuration.yaml`)**
+  1. Set `HA_DASHBOARDS_DIR` to your Home Assistant `dashboards` folder and run the deploy script.
+  2. Register it in `configuration.yaml` and restart Home Assistant:
+     ```yaml
+     lovelace:
+       mode: storage
+       dashboards:
+         mg-charging:
+           mode: yaml
+           title: MG Charging
+           icon: mdi:ev-station
+           show_in_sidebar: true
+           filename: dashboards/mg_smart_charging_dashboard.yaml
+     ```
+
+## Included Entities
+
+### Helpers & Sensors
+- `input_number.mg_charge_limit` – Target charge limit (`20%` to `100%`, step `5%`).
+- `input_boolean.mg_charge_full_100` – Temporary override to charge to `100%`.
+- `input_boolean.mg_auto_start_charging` – Automatically start charging when the cable is plugged in (enabled by default).
+- `input_number.mg_default_charging_power` – Learned average AC charging power (`kW`).
+- `input_number.mg_stale_data_timeout` – Timeout (`min`, default `25`) before active charging telemetry is flagged as stale.
+- `input_datetime.mg_expected_finish_time` – Dynamically calculated target completion time used as a safety fallback if telemetry goes stale.
+- `binary_sensor.mg_charge_limit_armed` – Indicates whether the charge limit is currently armed.
+- `binary_sensor.mg_charging_data_stale` – Turns `on` if charging is active but no SoC/power/duration updates arrive within `mg_stale_data_timeout`.
+
+### Script & Automations
+- **Script `script.mg_smart_charging_stop_charging`** – Attempts to stop `switch.<prefix>_charging` up to 3 times (refreshing vehicle data after each attempt). If the vehicle still does not confirm stopping, it optionally turns off `WALLBOX_SWITCH` (if configured in `deploy.env`) and creates a persistent notification + error log entry.
+- **MG Smart Charging: Auto-start charging on plug-in** – Turns on `switch.<prefix>_charging` 10 seconds after `binary_sensor.<prefix>_charging_gun_state` becomes `on` (if auto-start is enabled and SoC is below `input_number.mg_charge_limit`, or `input_boolean.mg_charge_full_100` is `on`).
+- **MG Smart Charging: Stop charging at target SoC** – Calls `script.mg_smart_charging_stop_charging` when `sensor.<prefix>_state_of_charge` reaches `input_number.mg_charge_limit` (if `input_boolean.mg_charge_full_100` is `off`).
+- **MG Smart Charging: Update expected finish time** – Keeps `input_datetime.mg_expected_finish_time` updated while charging is active.
+- **MG Smart Charging: Fallback stop on stale data** – Calls `script.mg_smart_charging_stop_charging` if `binary_sensor.mg_charging_data_stale` is `on` and `input_datetime.mg_expected_finish_time` is reached.
+- **MG Smart Charging: Save average AC charging power** – Updates `input_number.mg_default_charging_power` after valid AC charging sessions (`>= 15 min`, `>= 1.0 kWh`, `1.5–11.0 kW`).
+- **MG Smart Charging: Log stale charging data** – Writes a warning to `system_log` and `logbook` if no vehicle updates arrive within `input_number.mg_stale_data_timeout` while charging is active.
+
+## Notes & Limitations
+
+- **Charge Limit Overshoot & Polling Interval:** Home Assistant only receives updated State of Charge values according to the **AC Charging Update Interval (in minutes)** configured on the SAIC device (often `10` minutes by default). If the target limit is reached between two polling updates—or if vehicle API updates are delayed—charging will continue until the next update arrives, so the actual SoC may slightly exceed the configured limit. Lowering the AC Charging Update Interval in the SAIC device settings improves cutoff accuracy.

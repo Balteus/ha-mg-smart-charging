@@ -1,0 +1,336 @@
+# ==============================================================================
+# MG Smart Charging - Home Assistant Package
+# ==============================================================================
+# Manages MG EV charging limits (with a 100% override toggle) and tracks
+# average AC charging power for accurate charging time estimates.
+#
+# Replace YOUR_MG_PREFIX with your MG vehicle's entity prefix
+# (or run scripts/deploy.ps1 / scripts/deploy.sh with deploy.env).
+# ==============================================================================
+
+input_boolean:
+  mg_charge_full_100:
+    name: MG Charge to 100%
+    icon: mdi:battery-charging-100
+
+  mg_auto_start_charging:
+    name: MG Auto-Start on Plug-In
+    initial: true
+    icon: mdi:ev-plug-type2
+
+input_number:
+  mg_charge_limit:
+    name: MG Charge Limit
+    min: 20
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-charging-80
+
+  mg_default_charging_power:
+    name: MG Default AC Charging Power
+    min: 1.0
+    max: 22.0
+    step: 0.1
+    initial: 7.5
+    unit_of_measurement: kW
+    mode: box
+    icon: mdi:ev-station
+
+  mg_stale_data_timeout:
+    name: MG Stale Data Timeout
+    min: 5
+    max: 120
+    step: 5
+    initial: 25
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-alert-outline
+
+input_datetime:
+  mg_expected_finish_time:
+    name: MG Expected Finish Time
+    has_date: true
+    has_time: true
+    icon: mdi:clock-check-outline
+
+template:
+  - binary_sensor:
+      - name: MG Charge Limit Armed
+        unique_id: mg_charge_limit_armed
+        icon: >-
+          {% if is_state('input_boolean.mg_charge_full_100', 'off') %}
+            mdi:shield-check
+          {% else %}
+            mdi:shield-off-outline
+          {% endif %}
+        state: "{{ is_state('input_boolean.mg_charge_full_100', 'off') }}"
+
+      - name: MG Charging Data Stale
+        unique_id: mg_charging_data_stale
+        device_class: problem
+        icon: mdi:cloud-alert
+        state: >-
+          {% if is_state('switch.YOUR_MG_PREFIX_charging', 'on') %}
+            {% set timeout_s = (states('input_number.mg_stale_data_timeout') | float(25)) * 60 %}
+            {% set now_ts = as_timestamp(now()) %}
+            {% set sw = states.switch.YOUR_MG_PREFIX_charging %}
+            {% set sw_age = now_ts - as_timestamp(sw.last_changed, now_ts) if sw is not none else 0 %}
+            {% if sw_age > timeout_s %}
+              {% set soc = states.sensor.YOUR_MG_PREFIX_state_of_charge %}
+              {% set pwr = states.sensor.YOUR_MG_PREFIX_charging_power %}
+              {% set dur = states.sensor.YOUR_MG_PREFIX_charge_session_duration %}
+              {% set latest_ts = [
+                as_timestamp(soc.last_updated, 0) if soc is not none else 0,
+                as_timestamp(pwr.last_updated, 0) if pwr is not none else 0,
+                as_timestamp(dur.last_updated, 0) if dur is not none else 0
+              ] | max %}
+              {{ (now_ts - latest_ts) > timeout_s or states('sensor.YOUR_MG_PREFIX_state_of_charge') in ['unavailable', 'unknown'] }}
+            {% else %}
+              false
+            {% endif %}
+          {% else %}
+            false
+          {% endif %}
+
+script:
+  mg_smart_charging_stop_charging:
+    alias: "MG Smart Charging: Stop charging with retry & fallback"
+    mode: single
+    fields:
+      reason:
+        description: Reason for stopping the charging session
+        default: "Target SoC reached"
+    sequence:
+      - repeat:
+          count: 3
+          sequence:
+            - action: switch.turn_off
+              target:
+                entity_id: switch.YOUR_MG_PREFIX_charging
+            - delay:
+                seconds: 60
+            - action: button.press
+              target:
+                entity_id: button.YOUR_MG_PREFIX_update_vehicle_data
+            - delay:
+                seconds: 15
+            - if:
+                - condition: state
+                  entity_id: switch.YOUR_MG_PREFIX_charging
+                  state: "off"
+              then:
+                - stop: "Vehicle charging stopped successfully"
+      - if:
+          - condition: template
+            value_template: "{{ 'YOUR_WALLBOX_SWITCH' not in ['', 'YOUR_WALLBOX_SWITCH', 'none'] }}"
+        then:
+          - action: switch.turn_off
+            target:
+              entity_id: YOUR_WALLBOX_SWITCH
+          - action: logbook.log
+            data:
+              name: MG Smart Charging
+              entity_id: switch.YOUR_MG_PREFIX_charging
+              message: >-
+                Vehicle did not confirm stop ({{ reason }}). Wallbox switch
+                YOUR_WALLBOX_SWITCH turned off as fallback.
+      - action: persistent_notification.create
+        data:
+          title: "MG Smart Charging: Stop Warning"
+          notification_id: mg_smart_charging_stop_failed
+          message: >-
+            Charging stop was triggered ({{ reason }}), but the vehicle did not
+            confirm stopping after 3 attempts (SoC:
+            {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+            {% if 'YOUR_WALLBOX_SWITCH' not in ['', 'YOUR_WALLBOX_SWITCH', 'none'] %}
+            Wallbox fallback (YOUR_WALLBOX_SWITCH) was turned off.
+            {% else %}
+            Please check the vehicle or wallbox manually.
+            {% endif %}
+      - action: system_log.write
+        data:
+          level: error
+          logger: mg_smart_charging
+          message: >-
+            Failed to confirm charging stop via vehicle API after 3 attempts ({{ reason }}).
+
+automation:
+  - id: mg_smart_charging_auto_start_on_plug
+    alias: "MG Smart Charging: Auto-start charging on plug-in"
+    description: >-
+      Automatically starts charging when the charging cable is plugged in,
+      provided auto-start is enabled and the battery SoC is below the target
+      limit (or the 100% override is active).
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+        from: "off"
+        to: "on"
+        for:
+          seconds: 10
+    conditions:
+      - condition: state
+        entity_id: input_boolean.mg_auto_start_charging
+        state: "on"
+      - condition: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        state: "off"
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_boolean.mg_charge_full_100
+            state: "on"
+          - condition: template
+            value_template: >-
+              {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) <
+                 states('input_number.mg_charge_limit') | float(100) }}
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.YOUR_MG_PREFIX_charging
+    mode: single
+
+  - id: mg_smart_charging_stop_at_limit
+    alias: "MG Smart Charging: Stop charging at target SoC"
+    description: >-
+      Stops charging via the MG API (with retries and optional wallbox fallback)
+      as soon as the battery State of Charge reaches the configured charge limit,
+      unless the 100% override is active.
+    triggers:
+      - trigger: template
+        value_template: >-
+          {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) >=
+             states('input_number.mg_charge_limit') | float(100) }}
+    conditions:
+      - condition: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.mg_charge_full_100
+        state: "off"
+    actions:
+      - action: script.mg_smart_charging_stop_charging
+        data:
+          reason: >-
+            Target SoC of {{ states('input_number.mg_charge_limit') | int(80) }}% reached
+    mode: single
+
+  - id: mg_smart_charging_update_expected_finish
+    alias: "MG Smart Charging: Update expected finish time"
+    description: >-
+      Calculates and stores the expected finish time during active charging so
+      a fallback stop can trigger if vehicle telemetry goes stale.
+    triggers:
+      - trigger: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        to: "on"
+      - trigger: state
+        entity_id:
+          - input_number.mg_charge_limit
+          - input_boolean.mg_charge_full_100
+          - sensor.YOUR_MG_PREFIX_state_of_charge
+          - sensor.YOUR_MG_PREFIX_charging_power
+    conditions:
+      - condition: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        state: "on"
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.mg_expected_finish_time
+        data:
+          timestamp: >-
+            {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
+            {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
+            {% set target_soc = states('input_number.mg_charge_limit') | float(80) %}
+            {% set full = is_state('input_boolean.mg_charge_full_100', 'on') %}
+            {% set goal = 100 if full else target_soc %}
+            {% set net_demand = [0, cap * (goal - soc) / 100] | max %}
+            {% set live_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
+            {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
+            {% set default_kw = raw_default if raw_default > 0.5 else 8.8 %}
+            {% set power_kw = live_kw if live_kw > 0.5 else default_kw %}
+            {% set total_min = ((net_demand / power_kw) * 60) | round(0) | int %}
+            {{ as_timestamp(now()) + (total_min * 60) }}
+    mode: single
+
+  - id: mg_smart_charging_stale_finish_fallback
+    alias: "MG Smart Charging: Fallback stop on stale data"
+    description: >-
+      Stops charging as a safety fallback if vehicle telemetry is stale and the
+      expected finish time has been reached.
+    triggers:
+      - trigger: template
+        value_template: >-
+          {{ is_state('binary_sensor.mg_charging_data_stale', 'on') and
+             is_state('switch.YOUR_MG_PREFIX_charging', 'on') and
+             is_state('input_boolean.mg_charge_full_100', 'off') and
+             (state_attr('input_datetime.mg_expected_finish_time', 'timestamp') | float(0) > 0) and
+             (as_timestamp(now()) >= state_attr('input_datetime.mg_expected_finish_time', 'timestamp') | float(0)) }}
+    actions:
+      - action: script.mg_smart_charging_stop_charging
+        data:
+          reason: "Stale vehicle data and expected finish time reached"
+    mode: single
+
+  - id: mg_smart_charging_save_avg_power
+    alias: "MG Smart Charging: Save average AC charging power"
+    description: >-
+      Calculates the average net AC charging power after a completed charging
+      session and stores it in the helper entity.
+    triggers:
+      - trigger: state
+        entity_id: sensor.YOUR_MG_PREFIX_last_charge_energy
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set e = states('sensor.YOUR_MG_PREFIX_last_charge_energy') | float(0) %}
+          {% set d = states('sensor.YOUR_MG_PREFIX_last_charge_duration') | float(0) %}
+          {% if d >= 15 and e >= 1.0 %}
+            {% set kw = e / (d / 60) %}
+            {{ 1.5 <= kw <= 11.0 }}
+          {% else %}
+            false
+          {% endif %}
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.mg_default_charging_power
+        data:
+          value: >-
+            {% set e = states('sensor.YOUR_MG_PREFIX_last_charge_energy') | float(0) %}
+            {% set d = states('sensor.YOUR_MG_PREFIX_last_charge_duration') | float(60) %}
+            {{ (e / (d / 60)) | round(1) }}
+    mode: single
+
+  - id: mg_smart_charging_log_stale_data
+    alias: "MG Smart Charging: Log stale charging data"
+    description: >-
+      Logs a warning to the Home Assistant system log and logbook when charging
+      is active but no vehicle updates have been received within the timeout.
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.mg_charging_data_stale
+        from: "off"
+        to: "on"
+    actions:
+      - action: system_log.write
+        data:
+          level: warning
+          logger: mg_smart_charging
+          message: >-
+            Charging is active, but no MG vehicle updates have been received
+            for {{ states('input_number.mg_stale_data_timeout') | int(25) }} minutes
+            (last SoC: {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+            Check SAIC integration polling / vehicle connectivity.
+      - action: logbook.log
+        data:
+          name: MG Smart Charging
+          entity_id: switch.YOUR_MG_PREFIX_charging
+          message: >-
+            No vehicle updates received for
+            {{ states('input_number.mg_stale_data_timeout') | int(25) }} min
+            during active charging (SoC: {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+    mode: single

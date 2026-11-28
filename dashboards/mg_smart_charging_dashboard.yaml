@@ -1,0 +1,134 @@
+views:
+  - type: sections
+    title: MG Charging
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: ⚡ Battery & Charging
+          - type: tile
+            entity: switch.YOUR_MG_PREFIX_charging
+            name: Charging
+            vertical: false
+            features_position: bottom
+          - type: alert
+            entity: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_state_of_charge
+            name: State of Charge
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_battery_energy
+            name: Battery Energy
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_charging_power
+            name: Charging Power
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_charging_current
+            name: Charging Current
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_charge_session_duration
+            name: Session Duration
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_remaining_charging_time
+            name: Remaining Time
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_electric_range
+            name: Electric Range
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_estimated_range_after_charging
+            name: Range (Full)
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_last_charge_energy
+            name: Last Charge Energy
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_last_charge_duration
+            name: Last Charge Duration
+            vertical: false
+            features_position: bottom
+          - type: tile
+            entity: sensor.YOUR_MG_PREFIX_added_electric_range
+            name: Added Range
+          - type: tile
+            entity: switch.YOUR_MG_PREFIX_charging_port_lock
+            name: Charging Port Lock
+          - type: tile
+            entity: time.YOUR_MG_PREFIX_scheduled_charging_start
+            name: Scheduled Start
+          - type: tile
+            entity: time.YOUR_MG_PREFIX_scheduled_charging_end
+            name: Scheduled End
+          - type: tile
+            entity: select.YOUR_MG_PREFIX_scheduled_charging_mode
+            name: Scheduled Mode
+      - type: grid
+        cards:
+          - type: vertical-stack
+            cards:
+              - type: heading
+                heading: 🎯 Charge Limit & Estimate
+              - type: tile
+                entity: input_number.mg_charge_limit
+                name: Charge Limit (Target SoC)
+              - type: horizontal-stack
+                cards:
+                  - type: tile
+                    entity: binary_sensor.mg_charge_limit_armed
+                    name: Charge Limit Armed
+                  - type: tile
+                    entity: input_boolean.mg_charge_full_100
+                    name: Charge to 100%
+                    icon: mdi:battery-charging-100
+                    color: amber
+                    tap_action:
+                      action: toggle
+              - type: tile
+                entity: input_boolean.mg_auto_start_charging
+                name: Auto-Start on Plug-In
+                tap_action:
+                  action: toggle
+              - type: tile
+                entity: button.YOUR_MG_PREFIX_update_vehicle_data
+                name: Refresh Vehicle Data
+                icon: mdi:refresh
+                tap_action:
+                  action: toggle
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: binary_sensor.mg_charging_data_stale
+                    state: "on"
+                card:
+                  type: tile
+                  entity: binary_sensor.mg_charging_data_stale
+                  name: No Vehicle Updates (Stale Data)
+                  color: red
+              - type: markdown
+                title: MG Charging Demand & Time
+                content: >-
+                  {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
+                  {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
+                  {% set target_soc = states('input_number.mg_charge_limit') | float(80) %}
+                  {% set full = is_state('input_boolean.mg_charge_full_100', 'on') %}
+                  {% set armed = is_state('binary_sensor.mg_charge_limit_armed', 'on') %}
+                  {% set goal = 100 if full else target_soc %}
+                  {% set remaining_kwh = (cap * soc / 100) %}
+                  {% set net_demand = [0, cap * (goal - soc) / 100] | max %}
+                  {% set wall_demand = net_demand / 0.91 %}
+                  {% set live_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
+                  {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
+                  {% set default_kw = raw_default if raw_default > 0.5 else 8.8 %}
+                  {% set power_kw = live_kw if live_kw > 0.5 else default_kw %}
+                  {% set total_min = ((net_demand / power_kw) * 60) | round(0) | int %}
+                  {% set hrs = total_min // 60 %}
+                  {% set mins = total_min % 60 %}
+                  {% set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') %}
+
+                  * **Current SoC:** {{ soc | round(1) }} % ({{ remaining_kwh | round(1) }} / {{ cap | round(1) }} kWh)
+                  * **Active Target:** **{{ goal | round(0) | int }} %** {{ '(100% override active)' if full else ('(Charge limit armed)' if armed else '(Target SoC)') }}
+                  * **Energy Needed:** **{{ net_demand | round(1) }} kWh** net *(approx. {{ wall_demand | round(1) }} kWh from wall)*
+                  {% if net_demand > 0 %}
+                  * **Time to {{ goal | round(0) | int }} %:** **{{ hrs }}h {{ mins }}m** *(at {{ power_kw | round(1) }} kW {{ 'Live' if live_kw > 0.5 else 'Avg. last charge' }})*
+                  * **Estimated Finish:** approx. **{{ done_at }}**
+                  {% else %}
+                  * **Status:** Target SoC of {{ goal | round(0) | int }} % is already reached.
+                  {% endif %}
