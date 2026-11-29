@@ -91,3 +91,22 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 ## Notes & Limitations
 
 - **Charge Limit Overshoot & Polling Interval:** Home Assistant only receives updated State of Charge values according to the **AC Charging Update Interval (in minutes)** configured on the SAIC device (often `10` minutes by default). If the target limit is reached between two polling updates—or if vehicle API updates are delayed—charging will continue until the next update arrives, so the actual SoC may slightly exceed the configured limit. Lowering the AC Charging Update Interval in the SAIC device settings improves cutoff accuracy.
+
+## Supported MG Models
+
+This package works with any MG electric or plug-in hybrid vehicle connected via the Home Assistant **SAIC iSMART** (`mg_saic`) integration, including:
+
+- **MG4 Electric / MG4 EV** (Standard, **MG4 Urban / MG4 Urban Premium / MG4 EV Urban**, Comfort, Luxury, Trophy, Extended Range, XPOWER; known in China/Asia as **MG Mulan** / **EH32**)
+- **MG5 Electric / MG5 EV** (SW, Comfort, Luxury; known in Southeast Asia as **MG EP** / **MG EP Plus** / **MG ES**, and in China as **Roewe Ei5**)
+- **MG ZS EV** (MK1 / MK2, Standard Range, Long Range, Facelift; known in China as **MG EZS**)
+- **MG Marvel R Electric** (Comfort, Luxury, Performance; known in China as **Roewe Marvel R**)
+- **MGS5 EV** (known in China as **MG ES5**)
+- **MG Cyberster**
+- **MG IM5 / MG IM6** *(where supported by SAIC iSMART)*
+- **MG EHS / MG HS Plug-in Hybrid (PHEV)** *(depending on SAIC iSMART entity support)*
+
+> **Related topics & keywords:** Home Assistant MG EV charging automation, MG4 charge limit 80% / Ladelimit / Ladegrenze, State of Charge (SoC) cutoff, AC charging time estimate, wallbox fallback control, SAIC iSMART (`mg_saic`).
+
+## License
+
+This project is licensed under the **MIT License** – see the [LICENSE](LICENSE) file for details.
