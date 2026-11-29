@@ -7,13 +7,8 @@ views:
           - type: heading
             heading: ⚡ Battery & Charging
           - type: tile
-            entity: switch.YOUR_MG_PREFIX_charging
-            name: Charging
-            vertical: false
-            features_position: bottom
-          - type: tile
             entity: script.mg_smart_charging_start_charging
-            name: Start Charging (Wake-Up & Retry)
+            name: Start Charging
             icon: mdi:battery-charging
             color: green
             tap_action:
@@ -21,6 +16,11 @@ views:
               perform_action: script.mg_smart_charging_start_charging
               data:
                 reason: "Manual start from dashboard"
+          - type: tile
+            entity: switch.YOUR_MG_PREFIX_charging
+            name: Charging
+            vertical: false
+            features_position: bottom
           - type: alert
             entity: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
           - type: tile
@@ -116,8 +116,7 @@ views:
                   name: No Vehicle Updates (Stale Data)
                   color: red
               - type: markdown
-                title: MG Charging Demand & Time
-                content: >-
+                content: |-
                   {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
                   {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
                   {% set target_soc = states('input_number.mg_charge_limit') | float(80) %}
@@ -134,14 +133,20 @@ views:
                   {% set total_min = ((net_demand / power_kw) * 60) | round(0) | int %}
                   {% set hrs = total_min // 60 %}
                   {% set mins = total_min % 60 %}
-                  {% set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') %}
-
-                  * **Current SoC:** {{ soc | round(1) }} % ({{ remaining_kwh | round(1) }} / {{ cap | round(1) }} kWh)
-                  * **Active Target:** **{{ goal | round(0) | int }} %** {{ '(100% override active)' if full else ('(Charge limit armed)' if armed else '(Target SoC)') }}
-                  * **Energy Needed:** **{{ net_demand | round(1) }} kWh** net *(approx. {{ wall_demand | round(1) }} kWh from wall)*
-                  {% if net_demand > 0 %}
-                  * **Time to {{ goal | round(0) | int }} %:** **{{ hrs }}h {{ mins }}m** *(at {{ power_kw | round(1) }} kW {{ 'Live' if live_kw > 0.5 else 'Avg. last charge' }})*
-                  * **Estimated Finish:** approx. **{{ done_at }}**
-                  {% else %}
-                  * **Status:** Target SoC of {{ goal | round(0) | int }} % is already reached.
-                  {% endif %}
+                  {% set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') -%}
+                  **Current SoC:** {{ soc | round(1) }} % ({{ remaining_kwh | round(1) }} / {{ cap | round(1) }} kWh)
+                  **Active Target:** **{{ goal | round(0) | int }} %** {{ '(100% override active)' if full else ('(Charge limit armed)' if armed else '(Target SoC)') }}
+                  **Energy Needed:** **{{ net_demand | round(1) }} kWh** net *(approx. {{ wall_demand | round(1) }} kWh from wall)*
+                  {%- if net_demand > 0 %}
+                  **Time to {{ goal | round(0) | int }} %:** **{{ hrs }}h {{ mins }}m** *(at {{ power_kw | round(1) }} kW {{ 'Live' if live_kw > 0.5 else 'Avg. last charge' }})*
+                  **Estimated Finish:** approx. **{{ done_at }}**
+                  {%- else %}
+                  **Status:** Target SoC of {{ goal | round(0) | int }} % is already reached.
+                  {%- endif %}
+          - type: heading
+            heading: 📜 Charging Log
+          - type: logbook
+            entities:
+              - switch.YOUR_MG_PREFIX_charging
+              - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+            hours_to_show: 24

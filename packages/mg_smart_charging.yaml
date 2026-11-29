@@ -197,6 +197,46 @@ script:
             state: "on"
         then:
           - stop: "Vehicle charging is already active"
+      - if:
+          - condition: state
+            entity_id: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+            state: "off"
+        then:
+          - action: button.press
+            continue_on_error: true
+            target:
+              entity_id: button.YOUR_MG_PREFIX_update_vehicle_data
+          - delay:
+              seconds: 2
+          - wait_template: "{{ is_state('binary_sensor.YOUR_MG_PREFIX_data_refresh', 'off') }}"
+            timeout:
+              seconds: 25
+            continue_on_timeout: true
+          - if:
+              - condition: state
+                entity_id: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+                state: "off"
+            then:
+              - action: logbook.log
+                data:
+                  name: MG Smart Charging
+                  entity_id: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+                  message: >-
+                    Charging start skipped ({{ reason }}): no charging cable connected.
+              - action: persistent_notification.create
+                data:
+                  title: "MG Smart Charging: Not Plugged In"
+                  notification_id: mg_smart_charging_not_plugged_in
+                  message: >-
+                    Charging start was skipped ({{ reason }}): no charging cable is connected to the vehicle.
+              - action: script.mg_smart_charging_notify
+                continue_on_error: true
+                data:
+                  title: "MG Charging: Not Plugged In"
+                  message: >-
+                    Charging start skipped ({{ reason }}): no charging cable is connected.
+                  notification_icon: mdi:ev-plug-type2
+              - stop: "No charging cable connected"
       - repeat:
           count: 3
           sequence:
