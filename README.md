@@ -73,12 +73,15 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 - `input_number.mg_default_charging_power` – Learned average AC charging power (`kW`).
 - `input_number.mg_stale_data_timeout` – Timeout (`min`, default `25`) before active charging telemetry is flagged as stale.
 - `input_datetime.mg_expected_finish_time` – Dynamically calculated target completion time used as a safety fallback if telemetry goes stale.
+- `input_text.mg_charging_notify_service` – Optional Home Assistant notify service (e.g. `notify.mobile_app_phone`) for mobile push notifications on charging start, stop, and errors.
 - `binary_sensor.mg_charge_limit_armed` – Indicates whether the charge limit is currently armed.
 - `binary_sensor.mg_charging_data_stale` – Turns `on` if charging is active but no SoC/power/duration updates arrive within `mg_stale_data_timeout`.
 
 ### Script & Automations
+- **Script `script.mg_smart_charging_start_charging`** – Checks if `switch.<prefix>_charging` is `unavailable`/`unknown` (and attempts `homeassistant.reload_config_entry`), wakes the vehicle via `button.<prefix>_update_vehicle_data` (plus optional `WALLBOX_SWITCH` cycle on retry), and attempts `switch.turn_on` up to 3 times. Logs to `logbook`/`system_log` and creates a persistent notification if starting fails.
 - **Script `script.mg_smart_charging_stop_charging`** – Attempts to stop `switch.<prefix>_charging` up to 3 times (refreshing vehicle data after each attempt). If the vehicle still does not confirm stopping, it optionally turns off `WALLBOX_SWITCH` (if configured in `deploy.env`) and creates a persistent notification + error log entry.
-- **MG Smart Charging: Auto-start charging on plug-in** – Turns on `switch.<prefix>_charging` 10 seconds after `binary_sensor.<prefix>_charging_gun_state` becomes `on` (if auto-start is enabled and SoC is below `input_number.mg_charge_limit`, or `input_boolean.mg_charge_full_100` is `on`).
+- **MG Smart Charging: Auto-start charging on plug-in** – Calls `script.mg_smart_charging_start_charging` 10 seconds after `binary_sensor.<prefix>_charging_gun_state` becomes `on` (if auto-start is enabled and SoC is below `input_number.mg_charge_limit`, or `input_boolean.mg_charge_full_100` is `on`).
+- **MG Smart Charging: Start charging when target raised** – Calls `script.mg_smart_charging_start_charging` when `input_boolean.mg_charge_full_100` is enabled or `input_number.mg_charge_limit` is changed while the cable is already plugged in and SoC is below the new target.
 - **MG Smart Charging: Stop charging at target SoC** – Calls `script.mg_smart_charging_stop_charging` when `sensor.<prefix>_state_of_charge` reaches `input_number.mg_charge_limit` (if `input_boolean.mg_charge_full_100` is `off`).
 - **MG Smart Charging: Update expected finish time** – Keeps `input_datetime.mg_expected_finish_time` updated while charging is active.
 - **MG Smart Charging: Fallback stop on stale data** – Calls `script.mg_smart_charging_stop_charging` if `binary_sensor.mg_charging_data_stale` is `on` and `input_datetime.mg_expected_finish_time` is reached.

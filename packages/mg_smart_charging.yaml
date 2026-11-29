@@ -55,6 +55,12 @@ input_datetime:
     has_time: true
     icon: mdi:clock-check-outline
 
+input_text:
+  mg_charging_notify_service:
+    name: "MG Smart Charging: Notify Service (optional, e.g. notify.mobile_app_phone)"
+    max: 100
+    icon: mdi:bell-outline
+
 template:
   - binary_sensor:
       - name: MG Charge Limit Armed
@@ -95,6 +101,212 @@ template:
           {% endif %}
 
 script:
+  mg_smart_charging_notify:
+    alias: "MG Smart Charging: Send Notification"
+    icon: mdi:bell-ring-outline
+    mode: queued
+    max: 10
+    fields:
+      title:
+        description: Notification title
+        example: MG Smart Charging
+      message:
+        description: Notification message
+        example: Charging started
+      notification_icon:
+        description: Optional Android notification icon
+        example: mdi:battery-charging
+    sequence:
+      - variables:
+          svc: "{{ states('input_text.mg_charging_notify_service') | trim }}"
+      - if:
+          - condition: template
+            value_template: >-
+              {{ svc not in ['', 'unknown', 'unavailable'] and svc.startswith('notify.') }}
+        then:
+          - action: "{{ svc }}"
+            continue_on_error: true
+            data:
+              title: "{{ title | default('MG Smart Charging') }}"
+              message: "{{ message | default('') }}"
+              data:
+                tag: mg_smart_charging
+                notification_icon: "{{ notification_icon | default('mdi:battery-charging') }}"
+
+  mg_smart_charging_start_charging:
+    alias: "MG Smart Charging: Start charging with wake-up & retry"
+    mode: single
+    fields:
+      reason:
+        description: Reason for starting the charging session
+        default: "Manual or automatic start"
+    sequence:
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('switch.YOUR_MG_PREFIX_charging') in ['unavailable', 'unknown'] }}
+        then:
+          - action: homeassistant.reload_config_entry
+            continue_on_error: true
+            target:
+              entity_id: switch.YOUR_MG_PREFIX_charging
+          - wait_template: >-
+              {{ states('switch.YOUR_MG_PREFIX_charging') not in ['unavailable', 'unknown'] }}
+            timeout:
+              seconds: 45
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ states('switch.YOUR_MG_PREFIX_charging') in ['unavailable', 'unknown'] }}
+            then:
+              - action: logbook.log
+                data:
+                  name: MG Smart Charging
+                  entity_id: switch.YOUR_MG_PREFIX_charging
+                  message: >-
+                    Charging start failed ({{ reason }}): MG integration entity is
+                    {{ states('switch.YOUR_MG_PREFIX_charging') }} even after reload.
+              - action: persistent_notification.create
+                data:
+                  title: "MG Smart Charging: Start Warning"
+                  notification_id: mg_smart_charging_start_failed
+                  message: >-
+                    Charging start was triggered ({{ reason }}), but the MG vehicle
+                    integration is currently {{ states('switch.YOUR_MG_PREFIX_charging') }}
+                    (even after reloading the integration). Please check the MG
+                    integration or start charging via the MG app.
+              - action: script.mg_smart_charging_notify
+                continue_on_error: true
+                data:
+                  title: "MG Charging Error: Offline"
+                  message: >-
+                    Charging start failed ({{ reason }}): vehicle integration is unavailable after reload.
+                  notification_icon: mdi:alert-circle
+              - action: system_log.write
+                data:
+                  level: error
+                  logger: mg_smart_charging
+                  message: >-
+                    Failed to start charging ({{ reason }}): switch.YOUR_MG_PREFIX_charging
+                    is {{ states('switch.YOUR_MG_PREFIX_charging') }} after integration reload.
+              - stop: "Vehicle integration unavailable"
+      - if:
+          - condition: state
+            entity_id: switch.YOUR_MG_PREFIX_charging
+            state: "on"
+        then:
+          - stop: "Vehicle charging is already active"
+      - repeat:
+          count: 3
+          sequence:
+            - if:
+                - condition: template
+                  value_template: "{{ 'YOUR_WALLBOX_SWITCH' not in ['', 'YOUR_WALLBOX_SWITCH', 'none'] }}"
+              then:
+                - if:
+                    - condition: template
+                      value_template: "{{ repeat.index > 1 and is_state('YOUR_WALLBOX_SWITCH', 'on') }}"
+                  then:
+                    - action: switch.turn_off
+                      target:
+                        entity_id: YOUR_WALLBOX_SWITCH
+                    - delay:
+                        seconds: 5
+                - action: switch.turn_on
+                  target:
+                    entity_id: YOUR_WALLBOX_SWITCH
+                - delay:
+                    seconds: 5
+            - action: button.press
+              continue_on_error: true
+              target:
+                entity_id: button.YOUR_MG_PREFIX_update_vehicle_data
+            - delay:
+                seconds: 2
+            - wait_template: "{{ is_state('binary_sensor.YOUR_MG_PREFIX_data_refresh', 'off') }}"
+              timeout:
+                seconds: 25
+              continue_on_timeout: true
+            - action: switch.turn_on
+              continue_on_error: true
+              target:
+                entity_id: switch.YOUR_MG_PREFIX_charging
+            - wait_template: "{{ is_state('switch.YOUR_MG_PREFIX_charging', 'on') }}"
+              timeout:
+                seconds: 45
+              continue_on_timeout: true
+            - if:
+                - condition: template
+                  value_template: "{{ not is_state('switch.YOUR_MG_PREFIX_charging', 'on') }}"
+              then:
+                - action: button.press
+                  continue_on_error: true
+                  target:
+                    entity_id: button.YOUR_MG_PREFIX_update_vehicle_data
+                - delay:
+                    seconds: 2
+                - wait_template: "{{ is_state('binary_sensor.YOUR_MG_PREFIX_data_refresh', 'off') }}"
+                  timeout:
+                    seconds: 25
+                  continue_on_timeout: true
+            - if:
+                - condition: state
+                  entity_id: switch.YOUR_MG_PREFIX_charging
+                  state: "on"
+              then:
+                - variables:
+                    cap: "{{ states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) }}"
+                    soc: "{{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) | round(0) | int }}"
+                    full: "{{ is_state('input_boolean.mg_charge_full_100', 'on') }}"
+                    goal: "{{ 100 if full else (states('input_number.mg_charge_limit') | float(80) | round(0) | int) }}"
+                    net_demand: "{{ [0, cap * (goal - soc) / 100] | max }}"
+                    live_kw: "{{ states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) }}"
+                    raw_default: "{{ states('input_number.mg_default_charging_power') | float(7.5) }}"
+                    default_kw: "{{ raw_default if raw_default > 0.5 else 8.8 }}"
+                    power_kw: "{{ live_kw if live_kw > 0.5 else default_kw }}"
+                    total_min: "{{ ((net_demand / power_kw) * 60) | round(0) | int }}"
+                    done_at: "{{ (as_timestamp(now()) + (total_min * 60)) | timestamp_custom('%H:%M', true) }}"
+                - action: script.mg_smart_charging_notify
+                  continue_on_error: true
+                  data:
+                    title: "MG Charging Started"
+                    message: >-
+                      Charging started at {{ soc }}% → Target: {{ goal }}%
+                      (est. finished ~{{ done_at }}).
+                    notification_icon: mdi:battery-charging
+                - stop: "Vehicle charging started successfully"
+      - action: logbook.log
+        data:
+          name: MG Smart Charging
+          entity_id: switch.YOUR_MG_PREFIX_charging
+          message: >-
+            Vehicle did not confirm charging start after 3 attempts ({{ reason }},
+            SoC: {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+      - action: persistent_notification.create
+        data:
+          title: "MG Smart Charging: Start Warning"
+          notification_id: mg_smart_charging_start_failed
+          message: >-
+            Charging start was triggered ({{ reason }}), but the vehicle did not
+            confirm starting after 3 attempts (SoC:
+            {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+            Please check the vehicle, wallbox, or MG app manually.
+      - action: script.mg_smart_charging_notify
+        continue_on_error: true
+        data:
+          title: "MG Charging Error: Start Failed"
+          message: >-
+            Vehicle did not confirm charging start after 3 attempts ({{ reason }},
+            SoC: {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+          notification_icon: mdi:alert-circle
+      - action: system_log.write
+        data:
+          level: error
+          logger: mg_smart_charging
+          message: >-
+            Failed to confirm charging start via vehicle API after 3 attempts ({{ reason }}).
+
   mg_smart_charging_stop_charging:
     alias: "MG Smart Charging: Stop charging with retry & fallback"
     mode: single
@@ -121,6 +333,14 @@ script:
                   entity_id: switch.YOUR_MG_PREFIX_charging
                   state: "off"
               then:
+                - action: script.mg_smart_charging_notify
+                  continue_on_error: true
+                  data:
+                    title: "MG Charging Stopped"
+                    message: >-
+                      Charging stopped ({{ reason }}) at
+                      {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) | round(0) | int }}%.
+                    notification_icon: mdi:battery-check
                 - stop: "Vehicle charging stopped successfully"
       - if:
           - condition: template
@@ -149,6 +369,15 @@ script:
             {% else %}
             Please check the vehicle or wallbox manually.
             {% endif %}
+      - action: script.mg_smart_charging_notify
+        continue_on_error: true
+        data:
+          title: "MG Charging Error: Stop Failed"
+          message: >-
+            Charging stop was triggered ({{ reason }}), but the vehicle did not
+            confirm stopping after 3 attempts (SoC:
+            {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
+          notification_icon: mdi:alert-circle
       - action: system_log.write
         data:
           level: error
@@ -174,9 +403,8 @@ automation:
       - condition: state
         entity_id: input_boolean.mg_auto_start_charging
         state: "on"
-      - condition: state
-        entity_id: switch.YOUR_MG_PREFIX_charging
-        state: "off"
+      - condition: template
+        value_template: "{{ not is_state('switch.YOUR_MG_PREFIX_charging', 'on') }}"
       - condition: or
         conditions:
           - condition: state
@@ -187,9 +415,45 @@ automation:
               {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) <
                  states('input_number.mg_charge_limit') | float(100) }}
     actions:
-      - action: switch.turn_on
-        target:
-          entity_id: switch.YOUR_MG_PREFIX_charging
+      - action: script.mg_smart_charging_start_charging
+        data:
+          reason: "Auto-start on plug-in"
+    mode: single
+
+  - id: mg_smart_charging_start_on_limit_increase
+    alias: "MG Smart Charging: Start charging when target raised"
+    description: >-
+      Automatically starts charging when the 100% override is enabled or the
+      charge limit is raised while the cable is already plugged in and the
+      battery SoC is below the new target.
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.mg_charge_full_100
+        to: "on"
+      - trigger: state
+        entity_id: input_number.mg_charge_limit
+    conditions:
+      - condition: state
+        entity_id: input_boolean.mg_auto_start_charging
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+        state: "on"
+      - condition: template
+        value_template: "{{ not is_state('switch.YOUR_MG_PREFIX_charging', 'on') }}"
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_boolean.mg_charge_full_100
+            state: "on"
+          - condition: template
+            value_template: >-
+              {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) <
+                 states('input_number.mg_charge_limit') | float(100) }}
+    actions:
+      - action: script.mg_smart_charging_start_charging
+        data:
+          reason: "Charge target raised while plugged in"
     mode: single
 
   - id: mg_smart_charging_stop_at_limit

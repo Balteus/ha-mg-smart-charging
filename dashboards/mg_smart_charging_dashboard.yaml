@@ -11,6 +11,16 @@ views:
             name: Charging
             vertical: false
             features_position: bottom
+          - type: tile
+            entity: script.mg_smart_charging_start_charging
+            name: Start Charging (Wake-Up & Retry)
+            icon: mdi:battery-charging
+            color: green
+            tap_action:
+              action: perform-action
+              perform_action: script.mg_smart_charging_start_charging
+              data:
+                reason: "Manual start from dashboard"
           - type: alert
             entity: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
           - type: tile
@@ -92,6 +102,9 @@ views:
                 icon: mdi:refresh
                 tap_action:
                   action: toggle
+              - type: tile
+                entity: input_text.mg_charging_notify_service
+                name: Notify Service (Optional)
               - type: conditional
                 conditions:
                   - condition: state
