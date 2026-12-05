@@ -150,3 +150,59 @@ views:
               - switch.YOUR_MG_PREFIX_charging
               - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
             hours_to_show: 24
+      - type: grid
+        cards:
+          - type: heading
+            heading: 📊 Consumption & Temperature Overview
+          - type: markdown
+            title: 30-Day Overview (kWh/100km & Temp)
+            content: |
+              {% set hist = state_attr('sensor.mg_charging_30d_history', 'history') %}
+              {% if hist and hist | length > 0 %}
+              | Day | km | Temp | Consumption |
+              | :--- | ---: | ---: | :--- |
+              {% for item in hist[:30] %}
+              {%- set kwh100 = item.kwh100 -%}
+              {%- set kwh = item.kwh | float(0) -%}
+              {%- set pre = item.preheat -%}
+              {%- set has_pre = pre is not none and pre | float(0) > 0 -%}
+              {%- if kwh100 is not none -%}
+                {%- set bars = [1, [10, ((kwh100 | float) / 3) | round(0) | int] | min] | max -%}
+                {%- set bar_str = '█' * bars -%}
+                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' -%}
+              {%- else -%}
+                {%- set bar_str = '░' -%}
+                {%- set val_str = ('%.2f' | format(kwh)) ~ ' kWh (0 km)' -%}
+              {%- endif -%}
+              {%- set pre_str = (' · 🔥' ~ ('%.1f' | format(pre | float)) ~ ' kWh') if has_pre else '' -%}
+              | {{ item.d }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }} |
+              {% endfor %}
+              {% else %}
+              *No daily consumption recorded yet (updates daily at 23:58).*
+              {% endif %}
+          - type: markdown
+            title: 12-Month Overview (kWh/100km & Temp)
+            content: |
+              {% set hist = state_attr('sensor.mg_charging_12m_history', 'history') %}
+              {% if hist and hist | length > 0 %}
+              | Month | km | Ø Temp | Consumption |
+              | :--- | ---: | ---: | :--- |
+              {% for item in hist[:12] %}
+              {%- set kwh100 = item.kwh100 -%}
+              {%- set kwh = item.kwh | float(0) -%}
+              {%- set pre = item.preheat -%}
+              {%- set has_pre = pre is not none and pre | float(0) > 0 -%}
+              {%- if kwh100 is not none -%}
+                {%- set bars = [1, [10, ((kwh100 | float) / 3) | round(0) | int] | min] | max -%}
+                {%- set bar_str = '█' * bars -%}
+                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' -%}
+              {%- else -%}
+                {%- set bar_str = '░' -%}
+                {%- set val_str = ('%.1f' | format(kwh)) ~ ' kWh' -%}
+              {%- endif -%}
+              {%- set pre_str = (' · 🔥' ~ ('%.1f' | format(pre | float)) ~ ' kWh') if has_pre else '' -%}
+              | {{ item.m }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }} |
+              {% endfor %}
+              {% else %}
+              *No monthly consumption recorded yet.*
+              {% endif %}

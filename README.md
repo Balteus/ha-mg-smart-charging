@@ -4,7 +4,8 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 - **Configurable Charge Limit (20%–100%, 5% steps)** with automatic charging stop when the target State of Charge (SoC) is reached.
 - **100% Override Toggle** to temporarily bypass the charge limit for full charges.
 - **Average AC Charging Power Learning** after completed sessions to estimate remaining charging time and finish time accurately, even before live power is reported.
-- **Clean Charging Dashboard** showing live battery & charging metrics, energy demand (net and from wall), and estimated completion time.
+- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (automatically subtracting preheat energy when `ha-mg-smart-preheat` is installed).
+- **Clean Charging Dashboard** showing live battery & charging metrics, energy demand (net and from wall), estimated completion time, and consumption history tables.
 
 ## Screenshots
 
@@ -76,6 +77,8 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 - `input_text.mg_charging_notify_service` – Optional Home Assistant notify service (e.g. `notify.mobile_app_phone`) for mobile push notifications on charging start, stop, and errors.
 - `binary_sensor.mg_charge_limit_armed` – Indicates whether the charge limit is currently armed.
 - `binary_sensor.mg_charging_data_stale` – Turns `on` if charging is active but no SoC/power/duration updates arrive within `mg_stale_data_timeout`.
+- `input_number.mg_charging_today_charged_kwh` & `input_number.mg_charging_last_day_kwh_per_100km` – Track daily charged energy (`kWh`) and last day's driving consumption (`kWh/100km`).
+- `sensor.mg_charging_outdoor_temp`, `sensor.mg_charging_daily_avg_temp`, `sensor.mg_charging_30d_history`, & `sensor.mg_charging_12m_history` – Track outdoor temperature and rolling 30-day / 12-month consumption history.
 
 ### Script & Automations
 - **Script `script.mg_smart_charging_start_charging`** – Checks if `switch.<prefix>_charging` is `unavailable`/`unknown` (and attempts `homeassistant.reload_config_entry`), wakes the vehicle via `button.<prefix>_update_vehicle_data` (plus optional `WALLBOX_SWITCH` cycle on retry), and attempts `switch.turn_on` up to 3 times. Logs to `logbook`/`system_log` and creates a persistent notification if starting fails.
@@ -87,10 +90,15 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 - **MG Smart Charging: Fallback stop on stale data** – Calls `script.mg_smart_charging_stop_charging` if `binary_sensor.mg_charging_data_stale` is `on` and `input_datetime.mg_expected_finish_time` is reached.
 - **MG Smart Charging: Save average AC charging power** – Updates `input_number.mg_default_charging_power` after valid AC charging sessions (`>= 15 min`, `>= 1.0 kWh`, `1.5–11.0 kW`).
 - **MG Smart Charging: Log stale charging data** – Writes a warning to `system_log` and `logbook` if no vehicle updates arrive within `input_number.mg_stale_data_timeout` while charging is active.
+- **MG Smart Charging: Track daily charged energy** & **Log daily & monthly consumption** – Accumulate daily charged energy and record daily/monthly distance, temperature, preheat energy, and `kWh/100km` into `sensor.mg_charging_30d_history` and `sensor.mg_charging_12m_history`.
 
 ## Notes & Limitations
 
 - **Charge Limit Overshoot & Polling Interval:** Home Assistant only receives updated State of Charge values according to the **AC Charging Update Interval (in minutes)** configured on the SAIC device (often `10` minutes by default). If the target limit is reached between two polling updates—or if vehicle API updates are delayed—charging will continue until the next update arrives, so the actual SoC may slightly exceed the configured limit. Lowering the AC Charging Update Interval in the SAIC device settings improves cutoff accuracy.
+- **Long Idle Polling Intervals & Plug-In Detection:** Plugging in the charging cable (or locking the car) does **not** push an automatic update from the vehicle to the SAIC cloud. If you set a very long idle **Update Interval** in `mg_saic` (e.g., `1440` minutes / 24h to protect the 12V battery), Home Assistant will not notice that the cable was plugged in—or even that the car started charging on its own—until the next idle poll (because the faster **AC Charging Update Interval** only activates once `mg_saic` knows charging is active). In that case, you have three options:
+  - **Integrate Wallbox / Power Sensors:** Create a small automation that presses `button.<prefix>_update_vehicle_data` once when your wallbox reports a plugged-in state or active charging power (so the car is never woken up unnecessarily).
+  - **Manual Refresh:** Press **Refresh Vehicle Data** (`button.<prefix>_update_vehicle_data`) in the dashboard after plugging in so HA picks up the plug/charging state and arms the SoC cutoff.
+  - **Plug in within the Grace Period:** If you plug in right after driving, `mg_saic`'s **After Shutdown** / **Grace Period** polling usually detects the plug-in within a few minutes.
 
 ## Supported MG Models
 
