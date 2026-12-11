@@ -4,7 +4,7 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 - **Configurable Charge Limit (20%–100%, 5% steps)** with automatic charging stop when the target State of Charge (SoC) is reached.
 - **100% Override Toggle** to temporarily bypass the charge limit for full charges.
 - **Average AC Charging Power Learning** after completed sessions to estimate remaining charging time and finish time accurately, even before live power is reported.
-- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (automatically subtracting preheat energy when `ha-mg-smart-preheat` is installed).
+- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (optionally highlighting the preheat energy share alongside total consumption when `ha-mg-smart-preheat` is installed).
 - **Clean Charging Dashboard** showing live battery & charging metrics, energy demand (net and from wall), estimated completion time, and consumption history tables.
 
 ## Screenshots
