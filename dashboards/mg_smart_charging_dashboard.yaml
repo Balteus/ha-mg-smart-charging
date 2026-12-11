@@ -162,6 +162,7 @@ views:
               | Day | km | Temp | Consumption |
               | :--- | ---: | ---: | :--- |
               {% for item in hist[:30] %}
+              {%- set km = item.km | float(0) -%}
               {%- set kwh100 = item.kwh100 -%}
               {%- set kwh = item.kwh | float(0) -%}
               {%- set pre = item.preheat -%}
@@ -169,7 +170,12 @@ views:
               {%- if kwh100 is not none -%}
                 {%- set bars = [1, [10, ((kwh100 | float) / 3) | round(0) | int] | min] | max -%}
                 {%- set bar_str = '█' * bars -%}
-                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' -%}
+                {%- set drive_str = '' -%}
+                {%- if has_pre and km >= 1 and kwh > (pre | float) -%}
+                  {%- set drive_kwh100 = ((kwh - (pre | float)) / km) * 100 -%}
+                  {%- set drive_str = ' (🚗 ' ~ ('%.1f' | format(drive_kwh100)) ~ ')' -%}
+                {%- endif -%}
+                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' ~ drive_str -%}
               {%- else -%}
                 {%- set bar_str = '░' -%}
                 {%- set val_str = ('%.2f' | format(kwh)) ~ ' kWh (0 km)' -%}
@@ -188,6 +194,7 @@ views:
               | Month | km | Ø Temp | Consumption |
               | :--- | ---: | ---: | :--- |
               {% for item in hist[:12] %}
+              {%- set km = item.km | float(0) -%}
               {%- set kwh100 = item.kwh100 -%}
               {%- set kwh = item.kwh | float(0) -%}
               {%- set pre = item.preheat -%}
@@ -195,7 +202,12 @@ views:
               {%- if kwh100 is not none -%}
                 {%- set bars = [1, [10, ((kwh100 | float) / 3) | round(0) | int] | min] | max -%}
                 {%- set bar_str = '█' * bars -%}
-                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' -%}
+                {%- set drive_str = '' -%}
+                {%- if has_pre and km >= 1 and kwh > (pre | float) -%}
+                  {%- set drive_kwh100 = ((kwh - (pre | float)) / km) * 100 -%}
+                  {%- set drive_str = ' (🚗 ' ~ ('%.1f' | format(drive_kwh100)) ~ ')' -%}
+                {%- endif -%}
+                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' ~ drive_str -%}
               {%- else -%}
                 {%- set bar_str = '░' -%}
                 {%- set val_str = ('%.1f' | format(kwh)) ~ ' kWh' -%}
