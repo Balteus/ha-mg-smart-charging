@@ -149,7 +149,7 @@ views:
             entities:
               - switch.YOUR_MG_PREFIX_charging
               - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
-            hours_to_show: 24
+            hours_to_show: 168
       - type: grid
         cards:
           - type: heading
