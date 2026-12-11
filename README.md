@@ -10,7 +10,10 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 ## Screenshots
 
 <p align="center">
-  <img src="docs/dashboard.png" alt="MG Charing Dashboard" width="700" valign="top">
+  <img src="docs/dashboard.png" alt="MG Charging Dashboard" width="700" valign="top">
+</p>
+<p align="center">
+  <img src="docs/chargestats.png" alt="Consumption & Temperature Overview" width="420" valign="top">
 </p>
 
 ## Prerequisites
