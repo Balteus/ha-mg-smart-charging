@@ -1,13 +1,11 @@
 {
   "name: MG Charge to 100%": "name: MG auf 100 % laden",
   "name: MG Auto-Start on Plug-In": "name: MG Auto-Start beim Einstecken",
-  "name: MG Charge Limit Armed": "name: MG Ladelimit scharf",
   "name: MG Charge Limit": "name: MG Ladelimit",
   "name: MG Default AC Charging Power": "name: MG Standard-AC-Ladeleistung",
   "name: MG Stale Data Timeout": "name: MG Timeout für veraltete Daten",
   "name: MG Expected Finish Time": "name: MG Erwartete Endzeit",
   "name: \"MG Smart Charging: Notify Service (optional, e.g. notify.mobile_app_phone)\"": "name: \"MG Smart Charging: Benachrichtigungsdienst (optional, z. B. notify.mobile_app_phone)\"",
-  "name: MG Charging Data Stale": "name: MG Ladedaten veraltet",
 
   "alias: \"MG Smart Charging: Send Notification\"": "alias: \"MG Smart Charging: Benachrichtigung senden\"",
   "alias: \"MG Smart Charging: Start charging with wake-up & retry\"": "alias: \"MG Smart Charging: Laden mit Wake-Up & Wiederholung starten\"",
@@ -104,10 +102,6 @@
 
   "name: \"MG Charging: Today Charged Energy\"": "name: \"MG Laden: Heute geladene Energie\"",
   "name: \"MG Charging: Last Day Consumption\"": "name: \"MG Laden: Verbrauch letzter Tag\"",
-  "name: \"MG Charging Outdoor Temp\"": "name: \"MG Laden Außentemperatur\"",
-  "name: \"MG Charging Daily Avg Temp\"": "name: \"MG Laden Ø Tagestemperatur\"",
-  "name: \"MG Charging 30d History\"": "name: \"MG Laden 30-Tage-Historie\"",
-  "name: \"MG Charging 12m History\"": "name: \"MG Laden 12-Monats-Historie\"",
   "alias: \"MG Smart Charging: Track daily charged energy\"": "alias: \"MG Smart Charging: Geladene Tagesenergie erfassen\"",
   "alias: \"MG Smart Charging: Log daily & monthly consumption\"": "alias: \"MG Smart Charging: Tages- & Monatsverbrauch protokollieren\"",
   "heading: 📊 Consumption & Temperature Overview": "heading: 📊 Verbrauchs- & Temperaturübersicht",

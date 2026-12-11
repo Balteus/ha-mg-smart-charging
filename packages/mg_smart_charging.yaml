@@ -167,7 +167,7 @@ input_text:
 
 template:
   - binary_sensor:
-      - name: MG Charge Limit Armed
+      - name: "MG Charge Limit Armed"
         unique_id: mg_charge_limit_armed
         icon: >-
           {% if is_state('input_boolean.mg_charge_full_100', 'off') %}
