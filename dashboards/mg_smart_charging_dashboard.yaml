@@ -119,7 +119,7 @@ views:
             vertical: false
             features_position: bottom
           - type: tile
-            entity: sensor.YOUR_MG_PREFIX_added_electric_range
+            entity: sensor.YOUR_MG_PREFIX_last_charge_range_added
             name: Added Range
           - type: tile
             entity: switch.YOUR_MG_PREFIX_charging_port_lock
@@ -165,6 +165,16 @@ views:
                 icon: mdi:refresh
                 tap_action:
                   action: toggle
+              - type: horizontal-stack
+                cards:
+                  - type: tile
+                    entity: sensor.YOUR_MG_PREFIX_last_update_time
+                    name: Last Live Data
+                    icon: mdi:car-connected
+                  - type: tile
+                    entity: sensor.mg_charging_cache_status
+                    name: Last Cache Check
+                    icon: mdi:cloud-sync-outline
               - type: conditional
                 conditions:
                   - condition: state
@@ -193,7 +203,18 @@ views:
                   {% set total_min = ((net_demand / power_kw) * 60) | round(0) | int %}
                   {% set hrs = total_min // 60 %}
                   {% set mins = total_min % 60 %}
-                  {% set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') -%}
+                  {% set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') %}
+                  {% set live_ts = as_timestamp(states('sensor.YOUR_MG_PREFIX_last_update_time'), 0) %}
+                  {% set next_ts = as_timestamp(states('sensor.YOUR_MG_PREFIX_next_update_time'), 0) %}
+                  {% set cache_ts = as_timestamp(states('sensor.mg_charging_cache_status'), 0) %}
+                  {% set live_str = (live_ts | timestamp_custom('%H:%M', true)) if live_ts > 0 else 'Unknown' %}
+                  {% set next_str = (next_ts | timestamp_custom('%H:%M', true)) if next_ts > 0 else none %}
+                  {% set cache_time_str = (cache_ts | timestamp_custom('%H:%M', true)) if cache_ts > 0 else none %}
+                  {% set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') %}
+                  {% set c_res = state_attr('sensor.mg_charging_cache_status', 'result') %}
+                  {% set c_soc = state_attr('sensor.mg_charging_cache_status', 'cache_soc') %}
+                  {% set c_car_ts = as_timestamp(state_attr('sensor.mg_charging_cache_status', 'cache_status_time'), 0) %}
+                  {% set c_car_str = (c_car_ts | timestamp_custom('%H:%M', true)) if c_car_ts > 0 else none -%}
                   **Current SoC:** {{ soc | round(1) }} % ({{ remaining_kwh | round(1) }} / {{ cap | round(1) }} kWh)
                   **Active Target:** **{{ goal | round(0) | int }} %** {{ '(100% override active)' if full else ('(Charge limit armed)' if armed else '(Target SoC)') }}
                   **Energy Needed:** **{{ net_demand | round(1) }} kWh** net *(approx. {{ wall_demand | round(1) }} kWh from wall)*
@@ -203,6 +224,8 @@ views:
                   {%- else %}
                   **Status:** Target SoC of {{ goal | round(0) | int }} % is already reached.
                   {%- endif %}
+                  **Live Data:** {{ live_str }}{% if next_str %} *(next poll: {{ next_str }})*{% endif %}
+                  **Cache Check:** {% if is_chg %}Paused *(live polling active)*{% elif cache_time_str %}{{ c_res or 'Checked' }} at {{ cache_time_str }}{% if c_car_str %} *(car copy {{ c_car_str }}{% if c_soc is not none %}, {{ c_soc | round(0) | int }}%{% endif %})*{% endif %}{% else %}Waiting for first 10-min check{% endif %}
           - type: heading
             heading: 📜 Charging Log
             visibility:

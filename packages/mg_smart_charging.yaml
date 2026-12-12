@@ -389,6 +389,22 @@ template:
           changes: "{{ trigger.event.data.changes | default([]) }}"
           daily: "{{ trigger.event.data.daily | default([]) }}"
 
+  - trigger:
+      - trigger: event
+        event_type: mg_charging_cache_checked
+    sensor:
+      - name: "MG Charging Cache Status"
+        unique_id: mg_charging_cache_status
+        device_class: timestamp
+        icon: mdi:cloud-sync-outline
+        state: "{{ trigger.event.data.checked_at }}"
+        attributes:
+          result: "{{ trigger.event.data.result | default('unknown') }}"
+          cache_status_time: "{{ trigger.event.data.cache_status_time | default(none) }}"
+          cache_charging: "{{ trigger.event.data.cache_charging | default(false) }}"
+          cache_soc: "{{ trigger.event.data.cache_soc | default(none) }}"
+          refreshed: "{{ trigger.event.data.refreshed | default(false) }}"
+
 sensor:
   - platform: statistics
     name: "MG Charging Daily Avg Temp"
@@ -1114,11 +1130,18 @@ automation:
     description: >-
       Polls SAIC's server-side cached status every 10 minutes while idle
       (without waking the vehicle or draining the 12V battery) and triggers a
-      live vehicle refresh as soon as charging or a fresh plug-in/unlock
-      activity is detected.
+      live vehicle refresh only when active charging or a battery SoC rise
+      is detected.
     triggers:
       - trigger: time_pattern
         minutes: "/10"
+        id: poll
+      - trigger: homeassistant
+        event: start
+        id: startup
+      - trigger: event
+        event_type: automation_reloaded
+        id: startup
     conditions:
       - condition: template
         value_template: >-
@@ -1131,6 +1154,12 @@ automation:
           {% set btn_ts = as_timestamp(states('button.YOUR_MG_PREFIX_update_vehicle_data'), 0) %}
           {{ (as_timestamp(now()) - btn_ts) > 300 }}
     actions:
+      - if:
+          - condition: trigger
+            id: startup
+        then:
+          - delay:
+              seconds: 15
       - variables:
           car_vin: "{{ states('sensor.YOUR_MG_PREFIX_vin') | trim }}"
       - if:
@@ -1155,23 +1184,31 @@ automation:
           cache_ts: "{{ as_timestamp(cached_resp.get('status_time'), 0) if ok else 0 }}"
           last_upd_ts: "{{ as_timestamp(states('sensor.YOUR_MG_PREFIX_last_update_time'), 0) }}"
           is_newer: "{{ last_upd_ts | float(0) > 0 and cache_ts | float(0) > (last_upd_ts | float(0) + 120) }}"
-          cache_lock: "{{ fields.get('lockStatus') }}"
-          ha_lock: "{{ states('lock.YOUR_MG_PREFIX_lock') }}"
-          lock_valid: "{{ cache_lock is not boolean and is_number(cache_lock) and (cache_lock | int in [0, 1]) }}"
-          lock_changed: >-
-            {{ lock_valid and ha_lock in ['locked', 'unlocked'] and
-               (((cache_lock | int) == 1 and ha_lock == 'unlocked') or ((cache_lock | int) == 0 and ha_lock == 'locked')) }}
-          gun_on_short: >-
-            {{ is_state('binary_sensor.YOUR_MG_PREFIX_charging_gun_state', 'on') and
-               (is_state('input_boolean.mg_charge_full_100', 'on') or
-                (live_soc | float(-1) >= 0 and live_soc | float(-1) < (states('input_number.mg_charge_limit') | float(80)))) }}
           is_charging_cache: >-
             {{ chg_flag is not boolean and is_number(chg_flag) and (chg_flag | int == 1) and
                (last_upd_ts | float(0) == 0 or cache_ts | float(0) == 0 or cache_ts | float(0) >= (last_upd_ts | float(0) - 60)) }}
           soc_rose: >-
             {{ ext_soc is not boolean and is_number(ext_soc) and (ext_soc | float) > 0 and (ext_soc | float) <= 100 and
                live_soc | float(-1) >= 0 and (ext_soc | float) >= (live_soc | float + 1.0) and is_newer }}
-          should_refresh: "{{ ok and (is_charging_cache or soc_rose or (is_newer and (lock_changed or gun_on_short))) }}"
+          should_refresh: "{{ ok and (is_charging_cache or soc_rose) }}"
+          cache_result: >-
+            {% if not ok %}
+              Error
+            {% elif is_charging_cache %}
+              Charging detected
+            {% elif soc_rose %}
+              SoC rise detected
+            {% else %}
+              Idle
+            {% endif %}
+      - event: mg_charging_cache_checked
+        event_data:
+          checked_at: "{{ now().isoformat() }}"
+          result: "{{ cache_result }}"
+          cache_status_time: "{{ cached_resp.get('status_time') if ok else none }}"
+          cache_charging: "{{ (chg_flag | int == 1) if (ok and chg_flag is not boolean and is_number(chg_flag)) else false }}"
+          cache_soc: "{{ (ext_soc | float) if (ok and ext_soc is not boolean and is_number(ext_soc)) else none }}"
+          refreshed: "{{ should_refresh }}"
       - if:
           - condition: template
             value_template: "{{ should_refresh }}"
