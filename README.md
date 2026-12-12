@@ -5,7 +5,7 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 - **100% Override Toggle** to temporarily bypass the charge limit for full charges.
 - **Average AC Charging Power Learning** after completed sessions to estimate remaining charging time and finish time accurately, even before live power is reported.
 - **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (optionally separating battery-sourced vs. grid-sourced preheat energy when `ha-mg-smart-preheat` is installed, so only battery-sourced preheat is deducted from driving consumption).
-- **Clean Charging Dashboard** showing live battery & charging metrics, energy demand (net and from wall), estimated completion time, and consumption history tables.
+- **Clean Charging Dashboard** with a full-width top status bar (outdoor temp, SoC, BMS range + real-consumption-based range estimate `(~XXX km)`, symbol-only target state), live battery & charging metrics, dual-Y 30-day chart (`kWh/100km` vs. `°C`), responsive mobile log placement, and a one-time **Sensors & Notification** + **Multi-Day Undo** footer.
 
 ## Screenshots
 
@@ -33,7 +33,7 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
    cp deploy.env.example deploy.env
    ```
 2. Edit `deploy.env` and set your `MG_PREFIX` (for example `mg_mg4_ev_urban`), target paths (`HA_PACKAGES_DIR`, optional `HA_DASHBOARDS_DIR`), optional `WALLBOX_SWITCH`, and `LANGUAGE` (`en` or `de`).
-   All entity IDs (`input_number.mg_charge_limit`, `binary_sensor.mg_charge_limit_armed`, etc.) remain identical across languages—only UI labels, dashboard text, and log/notification messages are localized. To switch languages later, simply change `LANGUAGE` in `deploy.env` and re-run the deploy script.
+   All entity IDs (`input_number.mg_charge_limit`, `binary_sensor.mg_charge_limit_armed`, etc.) remain identical across languages—only UI labels, dropdown options (`input_select.mg_charging_temp_source`, `input_select.mg_charging_restore_slot`), dashboard text, and log/notification messages are localized (and cross-language 2-way sync with `ha-mg-smart-preheat` works even when one module uses `en` and the other `de`). To switch languages later, simply change `LANGUAGE` in `deploy.env`, re-run the deploy script, and re-select any `input_select` options if needed.
 3. Run the deployment script:
    - **Windows (PowerShell):**
      ```powershell
@@ -74,8 +74,8 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 ### Helpers & Sensors
 - `input_number.mg_charge_limit` – Target charge limit (`20%` to `100%`, step `5%`).
 - `input_boolean.mg_charge_full_100` – Temporary override to charge to `100%`.
-- `input_boolean.mg_auto_start_charging` – Automatically start charging when the cable is plugged in (enabled by default).
-- `input_number.mg_default_charging_power` – Learned average AC charging power (`kW`).
+- `input_boolean.mg_auto_start_charging` – Automatically start charging when the cable is plugged in (seeded to `on` if uninitialized; persists custom changes across restarts).
+- `input_number.mg_default_charging_power` – Learned average AC charging power (`kW`, default `7.5`).
 - `input_number.mg_stale_data_timeout` – Timeout (`min`, default `25`) before active charging telemetry is flagged as stale.
 - `input_datetime.mg_expected_finish_time` – Dynamically calculated target completion time used as a safety fallback if telemetry goes stale.
 - `input_select.mg_charging_temp_source` & `input_select.mg_charging_restore_slot` – Select outdoor temperature source rule (`Custom first`, `Weather first`, `Coldest`, `Average`, 2-way synced with Preheat) and choose timestamped/daily setting snapshots (`sensor.mg_charging_settings_history`, up to 10 changes + 14 days) or Factory Defaults at the bottom of the dashboard (accompanied by a live Custom vs. Weather vs. Car temperature comparison card).
@@ -84,7 +84,7 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 - `binary_sensor.mg_charge_limit_armed` – Indicates whether the charge limit is currently armed.
 - `binary_sensor.mg_charging_data_stale` – Turns `on` if charging is active but no SoC/power/duration updates arrive within `mg_stale_data_timeout`.
 - `input_number.mg_charging_today_charged_kwh` & `input_number.mg_charging_last_day_kwh_per_100km` – Track daily charged energy (`kWh`) and last day's driving consumption (`kWh/100km`).
-- `sensor.mg_charging_outdoor_temp`, `sensor.mg_charging_daily_avg_temp`, `sensor.mg_charging_30d_history`, & `sensor.mg_charging_12m_history` – Track outdoor temperature and rolling 30-day / 12-month consumption history.
+- `sensor.mg_charging_outdoor_temp`, `sensor.mg_charging_daily_avg_temp`, `sensor.mg_charging_30d_history`, `sensor.mg_charging_12m_history`, & `sensor.mg_charging_settings_history` – Track outdoor temperature, rolling 30-day / 12-month consumption history, and settings undo/daily snapshots.
 
 ### Script & Automations
 - **Script `script.mg_smart_charging_start_charging`** – Checks if `switch.<prefix>_charging` is `unavailable`/`unknown` (and attempts `homeassistant.reload_config_entry`), wakes the vehicle via `button.<prefix>_update_vehicle_data` (plus optional `WALLBOX_SWITCH` cycle on retry), and attempts `switch.turn_on` up to 3 times. Logs to `logbook`/`system_log` and creates a persistent notification if starting fails.
