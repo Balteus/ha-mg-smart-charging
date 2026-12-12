@@ -15,6 +15,9 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 <p align="center">
   <img src="docs/chargestats.png" alt="Consumption & Temperature Overview" width="420" valign="top">
 </p>
+<p align="center">
+  <img src="docs/settings.png" alt="Consumption & Temperature Overview" width="420" valign="top">
+</p>
 
 ## Prerequisites
 

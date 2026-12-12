@@ -227,9 +227,34 @@ views:
               show_states: false
             graph_span: 30d
             apex_config:
+              chart:
+                height: 280
               grid:
                 padding:
+                  top: -8
                   right: 12
+                  bottom: 24
+              xaxis:
+                tooltip:
+                  enabled: false
+              tooltip:
+                fixed:
+                  enabled: true
+                  position: bottomLeft
+                  offsetX: 8
+                  offsetY: 16
+                custom: >-
+                  EVAL:({ series, dataPointIndex, w }) => {
+                    const ts = w.globals.seriesX.find(s => s && s[dataPointIndex] !== undefined)?.[dataPointIndex];
+                    const t = ts ? new Date(ts).toLocaleDateString([], { day: '2-digit', month: '2-digit' }) : '';
+                    const c = w.globals.colors;
+                    const fmt = (i, unit) => {
+                      const v = series[i]?.[dataPointIndex];
+                      return (v !== null && v !== undefined) ? `<span style="color:${c[i]}">●</span> <b>${v}${unit}</b>` : '';
+                    };
+                    const parts = [t, fmt(0, ' kWh/100'), fmt(1, ' °C')].filter(Boolean);
+                    return `<div style="padding:3px 8px;font-size:12px;display:flex;gap:8px;align-items:center">${parts.join(' · ')}</div>`;
+                  }
               plotOptions:
                 bar:
                   columnWidth: "60%"
