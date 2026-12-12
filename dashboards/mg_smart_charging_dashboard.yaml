@@ -87,6 +87,9 @@ views:
           - type: alert
             entity: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
           - type: tile
+            entity: switch.YOUR_MG_PREFIX_charging_port_lock
+            name: Charging Port Lock
+          - type: tile
             entity: sensor.YOUR_MG_PREFIX_state_of_charge
             name: State of Charge
           - type: tile
@@ -122,17 +125,14 @@ views:
             entity: sensor.YOUR_MG_PREFIX_last_charge_range_added
             name: Added Range
           - type: tile
-            entity: switch.YOUR_MG_PREFIX_charging_port_lock
-            name: Charging Port Lock
+            entity: select.YOUR_MG_PREFIX_scheduled_charging_mode
+            name: Scheduled Mode
           - type: tile
             entity: time.YOUR_MG_PREFIX_scheduled_charging_start
             name: Scheduled Start
           - type: tile
             entity: time.YOUR_MG_PREFIX_scheduled_charging_end
             name: Scheduled End
-          - type: tile
-            entity: select.YOUR_MG_PREFIX_scheduled_charging_mode
-            name: Scheduled Mode
       - type: grid
         cards:
           - type: vertical-stack
