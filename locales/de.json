@@ -162,5 +162,20 @@
   "' (🔌 Grid)'": "' (🔌 Stromnetz)'",
   "' (🔋 Battery)'": "' (🔋 Akku)'",
   "*No daily consumption recorded yet (updates daily at 23:58).*": "*Noch kein Tagesverbrauch aufgezeichnet (Aktualisierung täglich um 23:58 Uhr).*",
-  "*No monthly consumption recorded yet.*": "*Noch kein Monatsverbrauch aufgezeichnet.*"
+  "*No monthly consumption recorded yet.*": "*Noch kein Monatsverbrauch aufgezeichnet.*",
+
+  "MG SAIC integration entities are currently unavailable — check integration or reload MG SAIC.": "MG-SAIC-Entitäten sind aktuell nicht verfügbar — Integration prüfen oder MG SAIC neu laden.",
+  "Holiday Mode is on — automatic polling and 10m cache detection are paused.": "Holiday Mode ist aktiv — automatisches Polling und 10-Min.-Cache-Erkennung sind pausiert.",
+  "Quiet Charging is on while charging — this blocks regular SoC polling needed for target cutoff.": "Quiet Charging ist während des Ladens aktiv — das blockiert regelmäßige SoC-Abfragen für die Abschaltung.",
+  "'AC Charging Update Interval is '": "'AC-Ladeintervall liegt bei '",
+  "' min — set to 5 min in MG SAIC → Configure for more accurate cutoff.'": "' Min. — in MG SAIC → Konfigurieren auf 5 Min. stellen für genauere Abschaltung.'",
+  "'Idle interval is '": "'Ruhe-Intervall liegt bei '",
+  "' and 10m cache check has not run recently — reload Automations / Template Entities.'": "' und der 10-Min.-Cache-Check lief zuletzt nicht — Automatisierungen / Template-Entitäten neu laden.'",
+  "'SAIC Push status is \"'": "'SAIC-Push-Status ist \"'",
+  "'\" (fallback message polling active).'": "'\" (Fallback-Nachrichtenabruf aktiv).'",
+  "'m charging poll'": "' Min. Ladeintervall'",
+  "'10m cache check active'": "'10-Min.-Cache-Check aktiv'",
+  "'push active'": "'Push aktiv'",
+  "<b>⚠️ SAIC Settings Check:</b>": "<b>⚠️ SAIC-Einstellungs-Check:</b>",
+  "<b>✅ SAIC Settings:</b> Optimal": "<b>✅ SAIC-Einstellungen:</b> Optimal"
 }

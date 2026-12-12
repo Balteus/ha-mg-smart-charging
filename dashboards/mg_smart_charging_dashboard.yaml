@@ -497,6 +497,51 @@ views:
                   {%- set dt = ((ct | float) - (wt | float)) | abs | round(1) if (ct is not none and wt is not none) else none -%}
                   <small><b>📊 Live Temp Comparison:</b><br>
                   🌡️ Custom {{ ('%.1f °C' | format(ct | float)) if ct is not none else '--' }} · Weather {{ ('%.1f °C' | format(wt | float)) if wt is not none else '--' }} · Car {{ ('%.1f °C' | format(vt | float)) if vt is not none else '--' }}{{ (' · Δ ' ~ dt ~ ' °C') if dt is not none else '' }} → <b>Active: {{ states('sensor.mg_charging_outdoor_temp') }} °C</b></small>
+              - type: markdown
+                content: >-
+                  {%- set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') -%}
+                  {%- set is_drv = is_state('binary_sensor.YOUR_MG_PREFIX_engine_status', 'on') -%}
+                  {%- set chg_unavail = states('switch.YOUR_MG_PREFIX_charging') in ['unknown', 'unavailable'] -%}
+                  {%- set last_ts = as_timestamp(states('sensor.YOUR_MG_PREFIX_last_update_time'), 0) -%}
+                  {%- set next_ts = as_timestamp(states('sensor.YOUR_MG_PREFIX_next_update_time'), 0) -%}
+                  {%- set poll_min = ((next_ts - last_ts) / 60) | round(0) | int if (last_ts > 0 and next_ts > last_ts) else none -%}
+                  {%- set cache_ts = as_timestamp(states('sensor.mg_charging_cache_status'), 0) -%}
+                  {%- set cache_age_min = ((as_timestamp(now()) - cache_ts) / 60) | round(0) | int if cache_ts > 0 else none -%}
+                  {%- set push_st = states('sensor.YOUR_MG_PREFIX_push_status') -%}
+                  {%- set quiet_on = is_state('switch.YOUR_MG_PREFIX_quiet_charging', 'on') -%}
+                  {%- set holiday_on = is_state('switch.YOUR_MG_PREFIX_holiday_mode', 'on') -%}
+                  {%- set ns = namespace(warns=[], infos=[]) -%}
+                  {%- if chg_unavail -%}
+                    {%- set ns.warns = ns.warns + ['MG SAIC integration entities are currently unavailable — check integration or reload MG SAIC.'] -%}
+                  {%- endif -%}
+                  {%- if holiday_on -%}
+                    {%- set ns.warns = ns.warns + ['Holiday Mode is on — automatic polling and 10m cache detection are paused.'] -%}
+                  {%- endif -%}
+                  {%- if is_chg and quiet_on -%}
+                    {%- set ns.warns = ns.warns + ['Quiet Charging is on while charging — this blocks regular SoC polling needed for target cutoff.'] -%}
+                  {%- endif -%}
+                  {%- if is_chg and poll_min is not none and poll_min > 5 -%}
+                    {%- set ns.warns = ns.warns + ['AC Charging Update Interval is ' ~ poll_min ~ ' min — set to 5 min in MG SAIC → Configure for more accurate cutoff.'] -%}
+                  {%- endif -%}
+                  {%- if not is_chg and not is_drv and not holiday_on and (poll_min is none or poll_min > 60) and (cache_age_min is none or cache_age_min > 25) -%}
+                    {%- set ns.warns = ns.warns + ['Idle interval is ' ~ ((poll_min ~ ' min') if poll_min is not none else 'long') ~ ' and 10m cache check has not run recently — reload Automations / Template Entities.'] -%}
+                  {%- endif -%}
+                  {%- if push_st not in ['unknown', 'unavailable', 'none', ''] and push_st != 'push' -%}
+                    {%- set ns.warns = ns.warns + ['SAIC Push status is "' ~ push_st ~ '" (fallback message polling active).'] -%}
+                  {%- endif -%}
+                  {%- if is_chg and poll_min is not none and poll_min <= 5 -%}
+                    {%- set ns.infos = ns.infos + [poll_min ~ 'm charging poll'] -%}
+                  {%- elif not is_chg and cache_age_min is not none and cache_age_min <= 25 -%}
+                    {%- set ns.infos = ns.infos + ['10m cache check active'] -%}
+                  {%- endif -%}
+                  {%- if push_st == 'push' -%}
+                    {%- set ns.infos = ns.infos + ['push active'] -%}
+                  {%- endif -%}
+                  {%- if ns.warns | length > 0 -%}
+                    <small><b>⚠️ SAIC Settings Check:</b><br>• {{ ns.warns | join('<br>• ') }}</small>
+                  {%- else -%}
+                    <small><b>✅ SAIC Settings:</b> Optimal{{ (' (' ~ (ns.infos | join(' · ')) ~ ')') if (ns.infos | length > 0) else '' }}</small>
+                  {%- endif -%}
               - type: entities
                 entities:
                   - entity: input_select.mg_charging_temp_source
