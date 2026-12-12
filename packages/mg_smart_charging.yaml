@@ -405,6 +405,94 @@ template:
           cache_soc: "{{ trigger.event.data.cache_soc | default(none) }}"
           refreshed: "{{ trigger.event.data.refreshed | default(false) }}"
 
+  - trigger:
+      - trigger: state
+        entity_id:
+          - switch.YOUR_MG_PREFIX_charging
+          - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+        not_to:
+          - unknown
+          - unavailable
+        id: change
+      - trigger: homeassistant
+        event: start
+        id: init
+      - trigger: event
+        event_type: event_template_reloaded
+        id: init
+    sensor:
+      - name: "MG Charging Log"
+        unique_id: mg_charging_log
+        icon: mdi:script-text-outline
+        state: >-
+          {% set prev_s = this.state if (this is defined and this.state is defined and this.state not in ['unknown', 'unavailable', '']) else '' %}
+          {% if trigger.id == 'change' %}
+            {{ now().strftime('%d.%m %H:%M') }}
+          {% else %}
+            {{ prev_s if prev_s != '' else now().strftime('%d.%m %H:%M') }}
+          {% endif %}
+        attributes:
+          entries: >-
+            {% set prev = (this.attributes.get('entries') or []) if (this is defined and this.attributes is defined) else [] %}
+            {% if trigger.id == 'change' and trigger.to_state is not none %}
+              {% set eid = trigger.entity_id %}
+              {% set st = trigger.to_state.state %}
+              {% set last_for_eid = prev | selectattr('eid', 'defined') | selectattr('eid', 'equalto', eid) | list %}
+              {% set prev_raw = last_for_eid[0].raw if (last_for_eid | length) > 0 else none %}
+              {% if prev_raw == st %}
+                {{ prev }}
+              {% else %}
+                {% set is_chg_ent = eid == 'switch.YOUR_MG_PREFIX_charging' %}
+                {% set soc_raw = states('sensor.YOUR_MG_PREFIX_state_of_charge') %}
+                {% set soc_txt = (' (' ~ (soc_raw | float | round(0) | int) ~ '%)') if is_number(soc_raw) else '' %}
+                {% set entry = {
+                  'eid': eid,
+                  'raw': st,
+                  'date': now().strftime('%d.%m.%Y'),
+                  'time': now().strftime('%H:%M:%S'),
+                  'ico': ('⚡' if st == 'on' else '⏹️') if is_chg_ent else ('🔌' if st == 'on' else '🔓'),
+                  'label': ('Charging' if is_chg_ent else 'Charging Cable'),
+                  'val': (('On' if st == 'on' else 'Off') ~ soc_txt) if is_chg_ent else ('Plugged in' if st == 'on' else 'Unplugged')
+                } %}
+                {{ ([entry] + prev)[:30] }}
+              {% endif %}
+            {% elif (prev | length) == 0 %}
+              {% set chg = states('switch.YOUR_MG_PREFIX_charging') %}
+              {% set gun = states('binary_sensor.YOUR_MG_PREFIX_charging_gun_state') %}
+              {% set soc_raw = states('sensor.YOUR_MG_PREFIX_state_of_charge') %}
+              {% set soc_txt = (' (' ~ (soc_raw | float | round(0) | int) ~ '%)') if is_number(soc_raw) else '' %}
+              {% set ns = namespace(seed=[]) %}
+              {% if chg in ['on', 'off'] %}
+                {% set chg_dt = as_local(states.switch.YOUR_MG_PREFIX_charging.last_changed) if states.switch.YOUR_MG_PREFIX_charging is not none else now() %}
+                {% set ns.seed = ns.seed + [{
+                  'ts': chg_dt.timestamp(),
+                  'eid': 'switch.YOUR_MG_PREFIX_charging',
+                  'raw': chg,
+                  'date': chg_dt.strftime('%d.%m.%Y'),
+                  'time': chg_dt.strftime('%H:%M:%S'),
+                  'ico': '⚡' if chg == 'on' else '⏹️',
+                  'label': 'Charging',
+                  'val': ('On' if chg == 'on' else 'Off') ~ soc_txt
+                }] %}
+              {% endif %}
+              {% if gun in ['on', 'off'] %}
+                {% set gun_dt = as_local(states.binary_sensor.YOUR_MG_PREFIX_charging_gun_state.last_changed) if states.binary_sensor.YOUR_MG_PREFIX_charging_gun_state is not none else now() %}
+                {% set ns.seed = ns.seed + [{
+                  'ts': gun_dt.timestamp(),
+                  'eid': 'binary_sensor.YOUR_MG_PREFIX_charging_gun_state',
+                  'raw': gun,
+                  'date': gun_dt.strftime('%d.%m.%Y'),
+                  'time': gun_dt.strftime('%H:%M:%S'),
+                  'ico': '🔌' if gun == 'on' else '🔓',
+                  'label': 'Charging Cable',
+                  'val': 'Plugged in' if gun == 'on' else 'Unplugged'
+                }] %}
+              {% endif %}
+              {{ ns.seed | sort(attribute='ts', reverse=true) | list }}
+            {% else %}
+              {{ prev }}
+            {% endif %}
+
 sensor:
   - platform: statistics
     name: "MG Charging Daily Avg Temp"

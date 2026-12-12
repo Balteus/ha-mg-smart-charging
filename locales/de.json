@@ -178,5 +178,13 @@
   "'10m cache check active'": "'10-Min.-Cache-Check aktiv'",
   "'push active'": "'Push aktiv'",
   "<b>⚠️ SAIC Settings Check:</b>": "<b>⚠️ SAIC-Einstellungs-Check:</b>",
-  "<b>✅ SAIC Settings:</b> Optimal": "<b>✅ SAIC-Einstellungen:</b> Optimal"
+  "<b>✅ SAIC Settings:</b> Optimal": "<b>✅ SAIC-Einstellungen:</b> Optimal",
+  "('Charging' if is_chg_ent else 'Charging Cable')": "('Ladevorgang' if is_chg_ent else 'Ladekabel')",
+  "label': 'Charging'": "label': 'Ladevorgang'",
+  "label': 'Charging Cable'": "label': 'Ladekabel'",
+  "(('On' if st == 'on' else 'Off') ~ soc_txt)": "(('Ein' if st == 'on' else 'Aus') ~ soc_txt)",
+  "('On' if chg == 'on' else 'Off')": "('Ein' if chg == 'on' else 'Aus')",
+  "'Plugged in' if st == 'on' else 'Unplugged'": "'Eingesteckt' if st == 'on' else 'Ausgesteckt'",
+  "'Plugged in' if gun == 'on' else 'Unplugged'": "'Eingesteckt' if gun == 'on' else 'Ausgesteckt'",
+  "*No charging events recorded yet.*": "*Noch keine Ladeereignisse aufgezeichnet.*"
 }

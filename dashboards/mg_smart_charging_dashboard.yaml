@@ -239,14 +239,27 @@ views:
             visibility:
               - condition: screen
                 media_query: "(min-width: 1025px)"
-          - type: logbook
-            entities:
-              - switch.YOUR_MG_PREFIX_charging
-              - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
-            hours_to_show: 168
+          - type: markdown
+            content: |-
+              {% set entries = state_attr('sensor.mg_charging_log', 'entries') or [] %}
+              {% if entries | length > 0 %}
+              {% set ns = namespace(cur_day='') %}
+              {% for e in entries[:15] %}
+              {%- if e.date != ns.cur_day %}
+              {%- if not loop.first %}
+
+              {% endif -%}
+              **{{ e.date }}**
+              {% set ns.cur_day = e.date -%}
+              {% endif %}
+              {{ e.ico }} `{{ e.time }}` · **{{ e.label }}:** {{ e.val }}
+              {% endfor %}
+              {% else %}
+              *No charging events recorded yet.*
+              {% endif %}
             grid_options:
               columns: 12
-              rows: 8
+              rows: auto
             visibility:
               - condition: screen
                 media_query: "(min-width: 1025px)"
@@ -487,14 +500,27 @@ views:
             visibility:
               - condition: screen
                 media_query: "(max-width: 1024px)"
-          - type: logbook
-            entities:
-              - switch.YOUR_MG_PREFIX_charging
-              - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
-            hours_to_show: 168
+          - type: markdown
+            content: |-
+              {% set entries = state_attr('sensor.mg_charging_log', 'entries') or [] %}
+              {% if entries | length > 0 %}
+              {% set ns = namespace(cur_day='') %}
+              {% for e in entries[:15] %}
+              {%- if e.date != ns.cur_day %}
+              {%- if not loop.first %}
+
+              {% endif -%}
+              **{{ e.date }}**
+              {% set ns.cur_day = e.date -%}
+              {% endif %}
+              {{ e.ico }} `{{ e.time }}` · **{{ e.label }}:** {{ e.val }}
+              {% endfor %}
+              {% else %}
+              *No charging events recorded yet.*
+              {% endif %}
             grid_options:
               columns: 12
-              rows: 8
+              rows: auto
             visibility:
               - condition: screen
                 media_query: "(max-width: 1024px)"
