@@ -78,7 +78,9 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 - `input_number.mg_default_charging_power` – Learned average AC charging power (`kW`).
 - `input_number.mg_stale_data_timeout` – Timeout (`min`, default `25`) before active charging telemetry is flagged as stale.
 - `input_datetime.mg_expected_finish_time` – Dynamically calculated target completion time used as a safety fallback if telemetry goes stale.
-- `input_text.mg_charging_notify_service` – Optional Home Assistant notify service (e.g. `notify.mobile_app_phone`) for mobile push notifications on charging start, stop, and errors.
+- `input_select.mg_charging_temp_source` & `input_select.mg_charging_restore_slot` – Select outdoor temperature source rule (`Custom first`, `Weather first`, `Coldest`, `Average`, 2-way synced with Preheat) and choose timestamped/daily setting snapshots (`sensor.mg_charging_settings_history`, up to 10 changes + 14 days) or Factory Defaults at the bottom of the dashboard (accompanied by a live Custom vs. Weather vs. Car temperature comparison card).
+- `input_text.mg_charging_temp_sensor` & `input_text.mg_charging_weather_entity` – Optional custom outdoor temperature sensor and fallback weather entity (default `weather.forecast_home`), auto-synced with `ha-mg-smart-preheat` if installed.
+- `input_text.mg_charging_notify_service` – Optional Home Assistant notify service (e.g. `notify.mobile_app_phone`) for mobile push notifications on charging start, stop, and errors (also auto-synced with `ha-mg-smart-preheat` if installed).
 - `binary_sensor.mg_charge_limit_armed` – Indicates whether the charge limit is currently armed.
 - `binary_sensor.mg_charging_data_stale` – Turns `on` if charging is active but no SoC/power/duration updates arrive within `mg_stale_data_timeout`.
 - `input_number.mg_charging_today_charged_kwh` & `input_number.mg_charging_last_day_kwh_per_100km` – Track daily charged energy (`kWh`) and last day's driving consumption (`kWh/100km`).
@@ -95,6 +97,8 @@ Home Assistant does not automatically register YAML files placed in `dashboards/
 - **MG Smart Charging: Save average AC charging power** – Updates `input_number.mg_default_charging_power` after valid AC charging sessions (`>= 15 min`, `>= 1.0 kWh`, `1.5–11.0 kW`).
 - **MG Smart Charging: Log stale charging data** – Writes a warning to `system_log` and `logbook` if no vehicle updates arrive within `input_number.mg_stale_data_timeout` while charging is active.
 - **MG Smart Charging: Track daily charged energy** & **Log daily & monthly consumption** – Accumulate daily charged energy and record daily/monthly distance, temperature, preheat energy, and `kWh/100km` into `sensor.mg_charging_30d_history` and `sensor.mg_charging_12m_history`.
+- **MG Smart Charging: Sync settings with Preheat** – Two-way sync for `temp_sensor`, `temp_source`, `weather_entity`, and `notify_service` with `ha-mg-smart-preheat` (no-op if Preheat is not installed).
+- **MG Smart Charging: Track Settings & Multi-Day Undo** – Preserves customized parameters across restarts (5 s debounce snapshot) and provides one-click Undo, daily snapshot restore, and Factory Defaults.
 
 ## Notes & Limitations
 

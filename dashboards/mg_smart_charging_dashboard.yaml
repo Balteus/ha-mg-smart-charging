@@ -165,9 +165,6 @@ views:
                 icon: mdi:refresh
                 tap_action:
                   action: toggle
-              - type: tile
-                entity: input_text.mg_charging_notify_service
-                name: Notify Service (Optional)
               - type: conditional
                 conditions:
                   - condition: state
@@ -230,6 +227,9 @@ views:
               show_states: false
             graph_span: 30d
             apex_config:
+              grid:
+                padding:
+                  right: 12
               plotOptions:
                 bar:
                   columnWidth: "60%"
@@ -253,8 +253,8 @@ views:
                 yaxis_id: consumption
                 type: column
                 float_precision: 1
-                color: "#6b7280"
-                opacity: 0.75
+                color: "#9ca3af"
+                opacity: 0.88
                 extend_to: false
                 data_generator: |
                   const hEnt = hass.states['sensor.mg_charging_30d_history'];
@@ -428,3 +428,63 @@ views:
             visibility:
               - condition: screen
                 media_query: "(max-width: 1024px)"
+      - type: grid
+        column_span: 3
+        cards:
+          - type: vertical-stack
+            grid_options:
+              columns: 12
+              rows: auto
+            cards:
+              - type: heading
+                heading: ⚙️ Sensors & Notification (Optional)
+              - type: markdown
+                content: >-
+                  {%- set ct_ent = states('input_text.mg_charging_temp_sensor') | trim -%}
+                  {%- set w_raw = states('input_text.mg_charging_weather_entity') | trim -%}
+                  {%- set w_ent = 'weather.forecast_home' if w_raw in ['', 'unknown', 'unavailable'] else w_raw -%}
+                  {%- set ct = states(ct_ent) if (ct_ent not in ['', 'unknown', 'unavailable'] and is_number(states(ct_ent))) else none -%}
+                  {%- set wt = state_attr(w_ent, 'temperature') if is_number(state_attr(w_ent, 'temperature')) else none -%}
+                  {%- set vt = states('sensor.YOUR_MG_PREFIX_exterior_temperature') if is_number(states('sensor.YOUR_MG_PREFIX_exterior_temperature')) else none -%}
+                  {%- set dt = ((ct | float) - (wt | float)) | abs | round(1) if (ct is not none and wt is not none) else none -%}
+                  <small><b>📊 Live Temp Comparison:</b><br>
+                  🌡️ Custom {{ ('%.1f °C' | format(ct | float)) if ct is not none else '--' }} · Weather {{ ('%.1f °C' | format(wt | float)) if wt is not none else '--' }} · Car {{ ('%.1f °C' | format(vt | float)) if vt is not none else '--' }}{{ (' · Δ ' ~ dt ~ ' °C') if dt is not none else '' }} → <b>Active: {{ states('sensor.mg_charging_outdoor_temp') }} °C</b></small>
+              - type: entities
+                entities:
+                  - entity: input_select.mg_charging_temp_source
+                    name: Temperature Source
+                  - entity: input_text.mg_charging_temp_sensor
+                    name: Custom Temp Sensor
+                  - entity: input_text.mg_charging_weather_entity
+                    name: Fallback Weather Entity
+                  - entity: input_text.mg_charging_notify_service
+                    name: Notify Service
+              - type: horizontal-stack
+                cards:
+                  - type: tile
+                    entity: script.mg_charging_restore_previous_settings
+                    name: Undo Last
+                    icon: mdi:undo-variant
+                    hide_state: true
+                    tap_action:
+                      action: perform-action
+                      perform_action: script.mg_charging_restore_previous_settings
+                  - type: tile
+                    entity: script.mg_charging_reset_default_settings
+                    name: Factory Defaults
+                    icon: mdi:backup-restore
+                    hide_state: true
+                    tap_action:
+                      action: perform-action
+                      perform_action: script.mg_charging_reset_default_settings
+              - type: entities
+                entities:
+                  - entity: input_select.mg_charging_restore_slot
+                    name: Restore Snapshot / Day
+                  - type: button
+                    name: Apply Selected Snapshot
+                    icon: mdi:history
+                    action_name: Restore
+                    tap_action:
+                      action: perform-action
+                      perform_action: script.mg_charging_restore_selected_settings

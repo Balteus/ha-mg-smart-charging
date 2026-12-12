@@ -15,7 +15,6 @@ input_boolean:
 
   mg_auto_start_charging:
     name: MG Auto-Start on Plug-In
-    initial: true
     icon: mdi:ev-plug-type2
 
 input_number:
@@ -33,7 +32,6 @@ input_number:
     min: 1.0
     max: 22.0
     step: 0.1
-    initial: 7.5
     unit_of_measurement: kW
     mode: box
     icon: mdi:ev-station
@@ -43,7 +41,6 @@ input_number:
     min: 5
     max: 120
     step: 5
-    initial: 25
     unit_of_measurement: min
     mode: box
     icon: mdi:timer-alert-outline
@@ -184,6 +181,16 @@ input_datetime:
     icon: mdi:clock-check-outline
 
 input_text:
+  mg_charging_temp_sensor:
+    name: "MG Smart Charging: Custom Temp Sensor (optional)"
+    max: 100
+    icon: mdi:thermometer
+
+  mg_charging_weather_entity:
+    name: "MG Smart Charging: Weather Fallback (default: weather.forecast_home)"
+    max: 100
+    icon: mdi:weather-partly-cloudy
+
   mg_charging_notify_service:
     name: "MG Smart Charging: Notify Service (optional, e.g. notify.mobile_app_phone)"
     max: 100
@@ -196,6 +203,22 @@ input_text:
   mg_charging_last_recorded_date:
     name: "MG Charging: Last Recorded Date (Internal)"
     max: 16
+
+input_select:
+  mg_charging_temp_source:
+    name: "MG Smart Charging: Temperature Source"
+    options:
+      - Custom first (Fallback Weather)
+      - Weather first (Fallback Custom)
+      - Coldest (Min Custom/Weather)
+      - Average (Custom & Weather)
+    icon: mdi:thermometer-lines
+
+  mg_charging_restore_slot:
+    name: "MG Smart Charging: Restore Snapshot"
+    options:
+      - Factory Defaults
+    icon: mdi:history
 
 template:
   - binary_sensor:
@@ -243,18 +266,50 @@ template:
         device_class: temperature
         state_class: measurement
         state: >-
+          {% set src = states('input_select.mg_charging_temp_source') %}
+          {% set custom = states('input_text.mg_charging_temp_sensor') | trim %}
           {% set preheat_t = states('sensor.mg_preheat_outdoor_temp') %}
           {% set preheat_de_t = states('sensor.mg_vorheizen_aussentemperatur') %}
-          {% if preheat_t not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_t) %}
-            {{ preheat_t | float | round(1) }}
-          {% elif preheat_de_t not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_de_t) %}
-            {{ preheat_de_t | float | round(1) }}
-          {% elif state_attr('weather.forecast_home', 'temperature') | is_number %}
-            {{ state_attr('weather.forecast_home', 'temperature') | float | round(1) }}
-          {% elif states('sensor.YOUR_MG_PREFIX_exterior_temperature') | is_number %}
-            {{ states('sensor.YOUR_MG_PREFIX_exterior_temperature') | float | round(1) }}
+          {% set w_raw = states('input_text.mg_charging_weather_entity') | trim %}
+          {% set weather = 'weather.forecast_home' if w_raw in ['', 'unknown', 'unavailable'] else w_raw %}
+          {% set c_ok = custom not in ['', 'unknown', 'unavailable'] and is_number(states(custom)) %}
+          {% set w_ok = is_number(state_attr(weather, 'temperature')) %}
+          {% set c_val = states(custom) | float if c_ok else none %}
+          {% set w_val = state_attr(weather, 'temperature') | float if w_ok else none %}
+          {% set p_ok = preheat_t not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_t) %}
+          {% set pd_ok = preheat_de_t not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_de_t) %}
+          {% if src == 'Weather first (Fallback Custom)' %}
+            {% if w_ok %}{{ w_val | round(1) }}
+            {% elif c_ok %}{{ c_val | round(1) }}
+            {% elif p_ok %}{{ preheat_t | float | round(1) }}
+            {% elif pd_ok %}{{ preheat_de_t | float | round(1) }}
+            {% elif states('sensor.YOUR_MG_PREFIX_exterior_temperature') | is_number %}{{ states('sensor.YOUR_MG_PREFIX_exterior_temperature') | float | round(1) }}
+            {% else %}10.0{% endif %}
+          {% elif src == 'Coldest (Min Custom/Weather)' %}
+            {% if c_ok and w_ok %}{{ [c_val, w_val] | min | round(1) }}
+            {% elif p_ok and w_ok %}{{ [preheat_t | float, w_val] | min | round(1) }}
+            {% elif c_ok %}{{ c_val | round(1) }}
+            {% elif p_ok %}{{ preheat_t | float | round(1) }}
+            {% elif pd_ok %}{{ preheat_de_t | float | round(1) }}
+            {% elif w_ok %}{{ w_val | round(1) }}
+            {% elif states('sensor.YOUR_MG_PREFIX_exterior_temperature') | is_number %}{{ states('sensor.YOUR_MG_PREFIX_exterior_temperature') | float | round(1) }}
+            {% else %}10.0{% endif %}
+          {% elif src == 'Average (Custom & Weather)' %}
+            {% if c_ok and w_ok %}{{ ((c_val + w_val) / 2.0) | round(1) }}
+            {% elif p_ok and w_ok %}{{ ((preheat_t | float + w_val) / 2.0) | round(1) }}
+            {% elif c_ok %}{{ c_val | round(1) }}
+            {% elif p_ok %}{{ preheat_t | float | round(1) }}
+            {% elif pd_ok %}{{ preheat_de_t | float | round(1) }}
+            {% elif w_ok %}{{ w_val | round(1) }}
+            {% elif states('sensor.YOUR_MG_PREFIX_exterior_temperature') | is_number %}{{ states('sensor.YOUR_MG_PREFIX_exterior_temperature') | float | round(1) }}
+            {% else %}10.0{% endif %}
           {% else %}
-            10.0
+            {% if c_ok %}{{ c_val | round(1) }}
+            {% elif p_ok %}{{ preheat_t | float | round(1) }}
+            {% elif pd_ok %}{{ preheat_de_t | float | round(1) }}
+            {% elif w_ok %}{{ w_val | round(1) }}
+            {% elif states('sensor.YOUR_MG_PREFIX_exterior_temperature') | is_number %}{{ states('sensor.YOUR_MG_PREFIX_exterior_temperature') | float | round(1) }}
+            {% else %}10.0{% endif %}
           {% endif %}
 
   - trigger:
@@ -320,6 +375,20 @@ template:
             {% set filtered = prev | rejectattr('m', 'equalto', m_key) | list %}
             {{ ([entry] + filtered)[:12] }}
 
+  - trigger:
+      - trigger: event
+        event_type: mg_charging_settings_saved
+    sensor:
+      - name: "MG Charging Settings History"
+        unique_id: mg_charging_settings_history
+        icon: mdi:history
+        state: "{{ trigger.event.data.ts | default(now().strftime('%d.%m %H:%M')) }}"
+        attributes:
+          current: "{{ trigger.event.data.current | default({}) }}"
+          previous: "{{ trigger.event.data.previous | default({}) }}"
+          changes: "{{ trigger.event.data.changes | default([]) }}"
+          daily: "{{ trigger.event.data.daily | default([]) }}"
+
 sensor:
   - platform: statistics
     name: "MG Charging Daily Avg Temp"
@@ -361,6 +430,178 @@ script:
               data:
                 tag: mg_smart_charging
                 notification_icon: "{{ notification_icon | default('mdi:battery-charging') }}"
+
+  mg_charging_apply_settings_map:
+    alias: "MG Smart Charging: Apply Settings Snapshot"
+    icon: mdi:content-save-cog-outline
+    mode: single
+    fields:
+      target_vals:
+        description: Mapping of setting entity IDs to values
+      save_to_history:
+        description: Whether to record previous values before applying
+        default: true
+    sequence:
+      - variables:
+          ts_now: "{{ now().strftime('%d.%m %H:%M:%S') }}"
+          today_str: "{{ now().strftime('%Y-%m-%d') }}"
+          today_lbl: "{{ now().strftime('%d.%m.%Y') }}"
+          old_cur: "{{ state_attr('sensor.mg_charging_settings_history', 'current') or {} }}"
+          old_changes: "{{ state_attr('sensor.mg_charging_settings_history', 'changes') or [] }}"
+          old_daily: "{{ state_attr('sensor.mg_charging_settings_history', 'daily') or [] }}"
+          t_vals: "{{ target_vals if (target_vals is mapping) else {} }}"
+          new_changes: >-
+            {% if save_to_history | default(true) and old_cur is mapping and (old_cur | length) > 0 and old_cur != t_vals %}
+              {{ ([{'label': ts_now, 'vals': old_cur}] + old_changes)[:10] }}
+            {% else %}
+              {{ old_changes[:10] }}
+            {% endif %}
+          new_daily: >-
+            {% set filtered = old_daily | rejectattr('date', 'equalto', today_str) | list %}
+            {{ ([{'date': today_str, 'label': today_lbl, 'vals': t_vals}] + filtered)[:14] }}
+          new_prev: >-
+            {% if save_to_history | default(true) and old_cur is mapping and (old_cur | length) > 0 and old_cur != t_vals %}
+              {{ old_cur }}
+            {% else %}
+              {{ state_attr('sensor.mg_charging_settings_history', 'previous') or old_cur }}
+            {% endif %}
+      - event: mg_charging_settings_saved
+        event_data:
+          ts: "{{ ts_now }}"
+          current: "{{ t_vals }}"
+          previous: "{{ new_prev }}"
+          changes: "{{ new_changes }}"
+          daily: "{{ new_daily }}"
+      - repeat:
+          for_each: "{{ t_vals | dictsort }}"
+          sequence:
+            - variables:
+                eid: "{{ repeat.item[0] }}"
+                val: "{{ repeat.item[1] }}"
+            - if:
+                - condition: template
+                  value_template: "{{ eid.startswith('input_number.') and is_number(val) }}"
+              then:
+                - action: input_number.set_value
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ eid }}"
+                  data:
+                    value: "{{ val | float }}"
+              else:
+                - if:
+                    - condition: template
+                      value_template: "{{ eid.startswith('input_select.') and val in (state_attr(eid, 'options') or []) }}"
+                  then:
+                    - action: input_select.select_option
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ eid }}"
+                      data:
+                        option: "{{ val }}"
+                  else:
+                    - if:
+                        - condition: template
+                          value_template: "{{ eid.startswith('input_boolean.') and val in ['on', 'off'] }}"
+                      then:
+                        - action: "{{ 'input_boolean.turn_on' if val == 'on' else 'input_boolean.turn_off' }}"
+                          continue_on_error: true
+                          target:
+                            entity_id: "{{ eid }}"
+      - variables:
+          opts: >-
+            {% set ns = namespace(items=[]) %}
+            {% if new_prev is mapping and (new_prev | length) > 0 %}
+              {% set ns.items = ns.items + ['Previous Change'] %}
+            {% endif %}
+            {% for c in new_changes[:8] %}
+              {% set lbl = 'Change · ' ~ c.label %}
+              {% if lbl not in ns.items %}{% set ns.items = ns.items + [lbl] %}{% endif %}
+            {% endfor %}
+            {% for d in new_daily[:14] %}
+              {% set lbl = 'Day · ' ~ d.label %}
+              {% if lbl not in ns.items %}{% set ns.items = ns.items + [lbl] %}{% endif %}
+            {% endfor %}
+            {% set ns.items = ns.items + ['Factory Defaults'] %}
+            {{ ns.items }}
+      - action: input_select.set_options
+        continue_on_error: true
+        target:
+          entity_id: input_select.mg_charging_restore_slot
+        data:
+          options: "{{ opts }}"
+
+  mg_charging_restore_previous_settings:
+    alias: "MG Smart Charging: Restore Previous Settings"
+    icon: mdi:undo-variant
+    mode: single
+    sequence:
+      - variables:
+          prev: "{{ state_attr('sensor.mg_charging_settings_history', 'previous') or {} }}"
+      - if:
+          - condition: template
+            value_template: "{{ prev is mapping and (prev | length) > 0 }}"
+        then:
+          - action: script.mg_charging_apply_settings_map
+            data:
+              target_vals: "{{ prev }}"
+              save_to_history: true
+
+  mg_charging_restore_selected_settings:
+    alias: "MG Smart Charging: Restore Selected Snapshot"
+    icon: mdi:history
+    mode: single
+    sequence:
+      - variables:
+          sel: "{{ states('input_select.mg_charging_restore_slot') }}"
+          prev: "{{ state_attr('sensor.mg_charging_settings_history', 'previous') or {} }}"
+          changes: "{{ state_attr('sensor.mg_charging_settings_history', 'changes') or [] }}"
+          daily: "{{ state_attr('sensor.mg_charging_settings_history', 'daily') or [] }}"
+          defaults:
+            input_number.mg_charge_limit: 80.0
+            input_boolean.mg_auto_start_charging: 'on'
+            input_number.mg_default_charging_power: 7.5
+            input_number.mg_stale_data_timeout: 25.0
+            input_select.mg_charging_temp_source: 'Custom first (Fallback Weather)'
+          picked: >-
+            {% if sel == 'Factory Defaults' %}
+              {{ defaults }}
+            {% elif sel == 'Previous Change' %}
+              {{ prev }}
+            {% elif sel.startswith('Change · ') %}
+              {% set lbl = sel | replace('Change · ', '', 1) %}
+              {% set hit = changes | selectattr('label', 'equalto', lbl) | list %}
+              {{ hit[0].vals if (hit | length > 0) else {} }}
+            {% elif sel.startswith('Day · ') %}
+              {% set lbl = sel | replace('Day · ', '', 1) %}
+              {% set hit = daily | selectattr('label', 'equalto', lbl) | list %}
+              {{ hit[0].vals if (hit | length > 0) else {} }}
+            {% else %}
+              {}
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ picked is mapping and (picked | length) > 0 }}"
+        then:
+          - action: script.mg_charging_apply_settings_map
+            data:
+              target_vals: "{{ picked }}"
+              save_to_history: true
+
+  mg_charging_reset_default_settings:
+    alias: "MG Smart Charging: Reset Defaults"
+    icon: mdi:backup-restore
+    mode: single
+    sequence:
+      - action: script.mg_charging_apply_settings_map
+        data:
+          save_to_history: true
+          target_vals:
+            input_number.mg_charge_limit: 80.0
+            input_boolean.mg_auto_start_charging: 'on'
+            input_number.mg_default_charging_power: 7.5
+            input_number.mg_stale_data_timeout: 25.0
+            input_select.mg_charging_temp_source: 'Custom first (Fallback Weather)'
 
   mg_smart_charging_start_charging:
     alias: "MG Smart Charging: Start charging with wake-up & retry"
@@ -1515,3 +1756,250 @@ automation:
                 data:
                   value: "{{ preheat_grid_now | float | round(2) }}"
     mode: single
+
+  - id: mg_smart_charging_track_settings_history
+    alias: "MG Smart Charging: Track Settings & Multi-Day Undo"
+    description: "Initializes unset defaults and snapshots setting changes (5s debounce) for undo & daily restore."
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_number.mg_charge_limit
+          - input_boolean.mg_auto_start_charging
+          - input_number.mg_default_charging_power
+          - input_number.mg_stale_data_timeout
+          - input_select.mg_charging_temp_source
+        id: changed
+      - trigger: homeassistant
+        event: start
+        id: startup
+      - trigger: event
+        event_type: automation_reloaded
+        id: startup
+    actions:
+      - delay:
+          seconds: "{{ 3 if trigger.id == 'startup' else 5 }}"
+      - variables:
+          defaults:
+            input_number.mg_charge_limit: 80.0
+            input_boolean.mg_auto_start_charging: 'on'
+            input_number.mg_default_charging_power: 7.5
+            input_number.mg_stale_data_timeout: 25.0
+            input_select.mg_charging_temp_source: 'Custom first (Fallback Weather)'
+      - if:
+          - condition: trigger
+            id: startup
+        then:
+          - repeat:
+              for_each: "{{ defaults | dictsort }}"
+              sequence:
+                - variables:
+                    eid: "{{ repeat.item[0] }}"
+                    dval: "{{ repeat.item[1] }}"
+                    cur_s: "{{ states(eid) }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ cur_s in ['', 'unknown', 'unavailable'] }}"
+                  then:
+                    - if:
+                        - condition: template
+                          value_template: "{{ eid.startswith('input_number.') }}"
+                      then:
+                        - action: input_number.set_value
+                          target:
+                            entity_id: "{{ eid }}"
+                          data:
+                            value: "{{ dval | float }}"
+                      else:
+                        - if:
+                            - condition: template
+                              value_template: "{{ eid.startswith('input_select.') }}"
+                          then:
+                            - action: input_select.select_option
+                              target:
+                                entity_id: "{{ eid }}"
+                              data:
+                                option: "{{ dval }}"
+                          else:
+                            - action: "{{ 'input_boolean.turn_on' if dval == 'on' else 'input_boolean.turn_off' }}"
+                              target:
+                                entity_id: "{{ eid }}"
+      - variables:
+          cur_vals:
+            input_number.mg_charge_limit: "{{ states('input_number.mg_charge_limit') | float(80.0) | round(2) }}"
+            input_boolean.mg_auto_start_charging: "{{ states('input_boolean.mg_auto_start_charging') }}"
+            input_number.mg_default_charging_power: "{{ states('input_number.mg_default_charging_power') | float(7.5) | round(2) }}"
+            input_number.mg_stale_data_timeout: "{{ states('input_number.mg_stale_data_timeout') | float(25.0) | round(2) }}"
+            input_select.mg_charging_temp_source: "{{ states('input_select.mg_charging_temp_source') }}"
+          saved_cur: "{{ state_attr('sensor.mg_charging_settings_history', 'current') or {} }}"
+          saved_changes: "{{ state_attr('sensor.mg_charging_settings_history', 'changes') or [] }}"
+          saved_daily: "{{ state_attr('sensor.mg_charging_settings_history', 'daily') or [] }}"
+          ts_now: "{{ now().strftime('%d.%m %H:%M:%S') }}"
+          today_str: "{{ now().strftime('%Y-%m-%d') }}"
+          today_lbl: "{{ now().strftime('%d.%m.%Y') }}"
+      - if:
+          - condition: template
+            value_template: "{{ (saved_cur | length) == 0 or cur_vals != saved_cur }}"
+        then:
+          - variables:
+              new_prev: "{{ saved_cur if (saved_cur is mapping and (saved_cur | length) > 0) else cur_vals }}"
+              new_changes: >-
+                {% if saved_cur is mapping and (saved_cur | length) > 0 and cur_vals != saved_cur %}
+                  {{ ([{'label': ts_now, 'vals': saved_cur}] + saved_changes)[:10] }}
+                {% else %}
+                  {{ saved_changes[:10] }}
+                {% endif %}
+              filtered_daily: "{{ saved_daily | rejectattr('date', 'equalto', today_str) | list }}"
+              new_daily: "{{ ([{'date': today_str, 'label': today_lbl, 'vals': cur_vals}] + filtered_daily)[:14] }}"
+              opts: >-
+                {% set ns = namespace(items=[]) %}
+                {% if new_prev is mapping and (new_prev | length) > 0 %}
+                  {% set ns.items = ns.items + ['Previous Change'] %}
+                {% endif %}
+                {% for c in new_changes[:8] %}
+                  {% set lbl = 'Change · ' ~ c.label %}
+                  {% if lbl not in ns.items %}{% set ns.items = ns.items + [lbl] %}{% endif %}
+                {% endfor %}
+                {% for d in new_daily[:14] %}
+                  {% set lbl = 'Day · ' ~ d.label %}
+                  {% if lbl not in ns.items %}{% set ns.items = ns.items + [lbl] %}{% endif %}
+                {% endfor %}
+                {% set ns.items = ns.items + ['Factory Defaults'] %}
+                {{ ns.items }}
+          - event: mg_charging_settings_saved
+            event_data:
+              ts: "{{ ts_now }}"
+              current: "{{ cur_vals }}"
+              previous: "{{ new_prev }}"
+              changes: "{{ new_changes }}"
+              daily: "{{ new_daily }}"
+          - action: input_select.set_options
+            continue_on_error: true
+            target:
+              entity_id: input_select.mg_charging_restore_slot
+            data:
+              options: "{{ opts }}"
+    mode: restart
+
+  - id: mg_smart_charging_sync_shared_settings
+    alias: "MG Smart Charging: Sync settings with Preheat"
+    description: "Keeps custom temp sensor, temp source, fallback weather entity, and notify service in sync with MG Smart Preheat when installed."
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_text.mg_charging_temp_sensor
+          - input_text.mg_charging_weather_entity
+          - input_text.mg_charging_notify_service
+          - input_select.mg_charging_temp_source
+        id: changed
+      - trigger: homeassistant
+        event: start
+        id: startup
+      - trigger: event
+        event_type: automation_reloaded
+        id: startup
+    actions:
+      - if:
+          - condition: trigger
+            id: startup
+        then:
+          - delay:
+              seconds: 5
+          - repeat:
+              for_each:
+                - own: input_text.mg_charging_temp_sensor
+                  peer: input_text.mg_preheat_temp_sensor
+                - own: input_text.mg_charging_weather_entity
+                  peer: input_text.mg_preheat_weather_entity
+                - own: input_text.mg_charging_notify_service
+                  peer: input_text.mg_preheat_notify_service
+                - own: input_select.mg_charging_temp_source
+                  peer: input_select.mg_preheat_temp_source
+              sequence:
+                - variables:
+                    own_val: "{{ states(repeat.item.own) | trim }}"
+                    peer_val: "{{ states(repeat.item.peer) | trim }}"
+                    peer_exists: "{{ state_attr(repeat.item.peer, 'max') is not none or state_attr(repeat.item.peer, 'options') is not none }}"
+                    mapped_own_opt: >-
+                      {% set o_opts = state_attr(repeat.item.own, 'options') or [] %}
+                      {% set p_opts = state_attr(repeat.item.peer, 'options') or [] %}
+                      {% if peer_val in o_opts %}
+                        {{ peer_val }}
+                      {% elif peer_val in p_opts and p_opts.index(peer_val) < (o_opts | length) %}
+                        {{ o_opts[p_opts.index(peer_val)] }}
+                      {% else %}
+                        {{ '' }}
+                      {% endif %}
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {{ peer_exists and
+                           own_val in ['', 'unknown', 'unavailable'] and
+                           peer_val not in ['', 'unknown', 'unavailable'] }}
+                  then:
+                    - if:
+                        - condition: template
+                          value_template: "{{ repeat.item.own.startswith('input_select.') and mapped_own_opt != '' }}"
+                      then:
+                        - action: input_select.select_option
+                          target:
+                            entity_id: "{{ repeat.item.own }}"
+                          data:
+                            option: "{{ mapped_own_opt }}"
+                      else:
+                        - action: input_text.set_value
+                          target:
+                            entity_id: "{{ repeat.item.own }}"
+                          data:
+                            value: "{{ peer_val }}"
+        else:
+          - variables:
+              peer_map:
+                input_text.mg_charging_temp_sensor: input_text.mg_preheat_temp_sensor
+                input_text.mg_charging_weather_entity: input_text.mg_preheat_weather_entity
+                input_text.mg_charging_notify_service: input_text.mg_preheat_notify_service
+                input_select.mg_charging_temp_source: input_select.mg_preheat_temp_source
+              peer: "{{ peer_map.get(trigger.entity_id, '') }}"
+              new_raw: "{{ trigger.to_state.state if trigger.to_state is not none else '' }}"
+              new_val: "{{ new_raw | trim }}"
+              cur_peer: "{{ states(peer) | trim if peer != '' else '' }}"
+              peer_exists: "{{ peer != '' and (state_attr(peer, 'max') is not none or state_attr(peer, 'options') is not none) }}"
+              target_peer_opt: >-
+                {% if trigger.entity_id.startswith('input_select.') %}
+                  {% set o_opts = state_attr(trigger.entity_id, 'options') or [] %}
+                  {% set p_opts = state_attr(peer, 'options') or [] %}
+                  {% if new_val in p_opts %}
+                    {{ new_val }}
+                  {% elif new_val in o_opts and o_opts.index(new_val) < (p_opts | length) %}
+                    {{ p_opts[o_opts.index(new_val)] }}
+                  {% else %}
+                    {{ '' }}
+                  {% endif %}
+                {% else %}
+                  {{ '' }}
+                {% endif %}
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ trigger.from_state is not none and
+                     peer_exists and
+                     new_raw not in ['unknown', 'unavailable'] and
+                     ((peer.startswith('input_select.') and target_peer_opt != '' and cur_peer != target_peer_opt) or
+                      (not peer.startswith('input_select.') and cur_peer != new_val)) }}
+            then:
+              - if:
+                  - condition: template
+                    value_template: "{{ peer.startswith('input_select.') }}"
+                then:
+                  - action: input_select.select_option
+                    target:
+                      entity_id: "{{ peer }}"
+                    data:
+                      option: "{{ target_peer_opt }}"
+                else:
+                  - action: input_text.set_value
+                    target:
+                      entity_id: "{{ peer }}"
+                    data:
+                      value: "{{ new_val }}"
+    mode: parallel
+    max: 10
