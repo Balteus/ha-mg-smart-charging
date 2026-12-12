@@ -21,6 +21,7 @@
   "alias: \"MG Smart Charging: Fallback stop on stale data\"": "alias: \"MG Smart Charging: Fallback-Stopp bei veralteten Daten\"",
   "alias: \"MG Smart Charging: Save average AC charging power\"": "alias: \"MG Smart Charging: Durchschnittliche AC-Ladeleistung speichern\"",
   "alias: \"MG Smart Charging: Log stale charging data\"": "alias: \"MG Smart Charging: Veraltete Ladedaten protokollieren\"",
+  "alias: \"MG Smart Charging: Detect plug-in or charging via SAIC cache\"": "alias: \"MG Smart Charging: Einstecken oder Laden per SAIC-Cache erkennen\"",
   "alias: \"MG Smart Charging: Sync settings with Preheat\"": "alias: \"MG Smart Charging: Einstellungen mit Preheat synchronisieren\"",
   "alias: \"MG Smart Charging: Apply Settings Snapshot\"": "alias: \"MG Smart Charging: Einstellungs-Snapshot anwenden\"",
   "alias: \"MG Smart Charging: Restore Previous Settings\"": "alias: \"MG Smart Charging: Vorherige Einstellung wiederherstellen\"",

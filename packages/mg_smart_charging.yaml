@@ -1109,6 +1109,79 @@ automation:
             during active charging (SoC: {{ states('sensor.YOUR_MG_PREFIX_state_of_charge') }}%).
     mode: single
 
+  - id: mg_smart_charging_cached_charge_detect
+    alias: "MG Smart Charging: Detect plug-in or charging via SAIC cache"
+    description: >-
+      Polls SAIC's server-side cached status every 10 minutes while idle
+      (without waking the vehicle or draining the 12V battery) and triggers a
+      live vehicle refresh as soon as charging or a fresh plug-in/unlock
+      activity is detected.
+    triggers:
+      - trigger: time_pattern
+        minutes: "/10"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ states('switch.YOUR_MG_PREFIX_charging') not in ['on', 'unknown', 'unavailable'] and
+             not is_state('binary_sensor.YOUR_MG_PREFIX_engine_status', 'on') and
+             not is_state('switch.YOUR_MG_PREFIX_holiday_mode', 'on') and
+             not is_state('binary_sensor.YOUR_MG_PREFIX_data_refresh', 'on') }}
+      - condition: template
+        value_template: >-
+          {% set btn_ts = as_timestamp(states('button.YOUR_MG_PREFIX_update_vehicle_data'), 0) %}
+          {{ (as_timestamp(now()) - btn_ts) > 300 }}
+    actions:
+      - variables:
+          car_vin: "{{ states('sensor.YOUR_MG_PREFIX_vin') | trim }}"
+      - if:
+          - condition: template
+            value_template: "{{ car_vin not in ['', 'unknown', 'unavailable', 'none'] }}"
+        then:
+          - action: mg_saic.read_cached_status
+            continue_on_error: true
+            data:
+              vin: "{{ car_vin }}"
+            response_variable: cached_resp
+        else:
+          - action: mg_saic.read_cached_status
+            continue_on_error: true
+            response_variable: cached_resp
+      - variables:
+          ok: "{{ cached_resp is defined and cached_resp is mapping and cached_resp.get('error') is none }}"
+          fields: "{{ cached_resp.get('fields', {}) if ok and cached_resp.get('fields') is mapping else {} }}"
+          chg_flag: "{{ fields.get('extendedData2') }}"
+          ext_soc: "{{ fields.get('extendedData1') }}"
+          live_soc: "{{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(-1) }}"
+          cache_ts: "{{ as_timestamp(cached_resp.get('status_time'), 0) if ok else 0 }}"
+          last_upd_ts: "{{ as_timestamp(states('sensor.YOUR_MG_PREFIX_last_update_time'), 0) }}"
+          is_newer: "{{ last_upd_ts | float(0) > 0 and cache_ts | float(0) > (last_upd_ts | float(0) + 120) }}"
+          cache_lock: "{{ fields.get('lockStatus') }}"
+          ha_lock: "{{ states('lock.YOUR_MG_PREFIX_lock') }}"
+          lock_valid: "{{ cache_lock is not boolean and is_number(cache_lock) and (cache_lock | int in [0, 1]) }}"
+          lock_changed: >-
+            {{ lock_valid and ha_lock in ['locked', 'unlocked'] and
+               (((cache_lock | int) == 1 and ha_lock == 'unlocked') or ((cache_lock | int) == 0 and ha_lock == 'locked')) }}
+          gun_on_short: >-
+            {{ is_state('binary_sensor.YOUR_MG_PREFIX_charging_gun_state', 'on') and
+               (is_state('input_boolean.mg_charge_full_100', 'on') or
+                (live_soc | float(-1) >= 0 and live_soc | float(-1) < (states('input_number.mg_charge_limit') | float(80)))) }}
+          is_charging_cache: >-
+            {{ chg_flag is not boolean and is_number(chg_flag) and (chg_flag | int == 1) and
+               (last_upd_ts | float(0) == 0 or cache_ts | float(0) == 0 or cache_ts | float(0) >= (last_upd_ts | float(0) - 60)) }}
+          soc_rose: >-
+            {{ ext_soc is not boolean and is_number(ext_soc) and (ext_soc | float) > 0 and (ext_soc | float) <= 100 and
+               live_soc | float(-1) >= 0 and (ext_soc | float) >= (live_soc | float + 1.0) and is_newer }}
+          should_refresh: "{{ ok and (is_charging_cache or soc_rose or (is_newer and (lock_changed or gun_on_short))) }}"
+      - if:
+          - condition: template
+            value_template: "{{ should_refresh }}"
+        then:
+          - action: button.press
+            continue_on_error: true
+            target:
+              entity_id: button.YOUR_MG_PREFIX_update_vehicle_data
+    mode: single
+
   - id: mg_smart_charging_track_daily_charge
     alias: "MG Smart Charging: Track daily charged energy"
     description: >-
