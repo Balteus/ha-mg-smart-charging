@@ -1,7 +1,70 @@
 views:
   - type: sections
     title: MG Charging
+    max_columns: 3
     sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: markdown
+            content: |-
+              {%- set t_raw = states('sensor.mg_charging_outdoor_temp') -%}
+              {%- set soc_raw = states('sensor.YOUR_MG_PREFIX_state_of_charge') -%}
+              {%- set rng_raw = states('sensor.YOUR_MG_PREFIX_electric_range') -%}
+              {%- set rng_after_raw = states('sensor.YOUR_MG_PREFIX_estimated_range_after_charging') -%}
+              {%- set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) -%}
+              {%- set bat_e_raw = states('sensor.YOUR_MG_PREFIX_battery_energy') -%}
+              {%- set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) -%}
+              {%- set is_plug = is_state('binary_sensor.YOUR_MG_PREFIX_charging_gun_state', 'on') -%}
+              {%- set full = is_state('input_boolean.mg_charge_full_100', 'on') -%}
+              {%- set target_soc = states('input_number.mg_charge_limit') | float(80) -%}
+              {%- set goal = 100 if full else (target_soc | round(0) | int) -%}
+              {%- set hist = state_attr('sensor.mg_charging_30d_history', 'history') or [] -%}
+              {%- set ns = namespace(km=0.0, kwh=0.0) -%}
+              {%- for item in hist[:14] -%}
+                {%- set ikm = item.get('km', 0) | float(0) -%}
+                {%- set ikwh = item.get('kwh', 0) | float(0) -%}
+                {%- if ikm >= 1 and ikwh > 0 -%}
+                  {%- set ipre_b = item.get('preheat_battery') if (item.get('preheat_battery') is not none) else item.get('preheat') -%}
+                  {%- set ipre_val = (ipre_b | float(0)) if (ipre_b is not none and is_number(ipre_b)) else 0.0 -%}
+                  {%- set idrive = (ikwh - ipre_val) if (ipre_val > 0 and ikwh > ipre_val) else ikwh -%}
+                  {%- set ns.km = ns.km + ikm -%}
+                  {%- set ns.kwh = ns.kwh + idrive -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set avg_kwh100 = ((ns.kwh / ns.km) * 100) if (ns.km >= 5 and ns.kwh > 0) else none -%}
+              {%- set soc = (soc_raw | float) if is_number(soc_raw) else -1 -%}
+              {%- set rng = (rng_raw | float) if is_number(rng_raw) else -1 -%}
+              {%- set cur_e = (bat_e_raw | float) if is_number(bat_e_raw) else ((cap * soc / 100) if soc >= 0 else -1) -%}
+              {%- set real_cur = ((cur_e / avg_kwh100) * 100) | round(0) | int if (avg_kwh100 is not none and cur_e >= 0) else none -%}
+              {%- set parts = [] -%}
+              {%- if is_number(t_raw) -%}
+                {%- set parts = parts + ['🌡️ ' ~ ('%.1f' | format(t_raw | float)) ~ ' °C'] -%}
+              {%- endif -%}
+              {%- if soc >= 0 -%}
+                {%- set parts = parts + ['🔋 ' ~ (soc | round(0) | int) ~ ' %'] -%}
+              {%- endif -%}
+              {%- if rng >= 0 -%}
+                {%- set parts = parts + ['🚗 ' ~ (rng | round(0) | int) ~ (' (~' ~ real_cur ~ ')' if real_cur is not none else '') ~ ' km'] -%}
+              {%- endif -%}
+              {%- set rng_after = (rng_after_raw | float) if is_number(rng_after_raw) else -1 -%}
+              {%- set target_km = (rng_after | round(0) | int) if rng_after > 0 else (((rng * goal / soc) | round(0) | int) if (soc > 0 and rng >= 0) else none) -%}
+              {%- set full_km = ((rng * 100 / soc) | round(0) | int) if (soc > 0 and rng >= 0) else (((rng_after * 100 / goal) | round(0) | int) if (goal > 0 and rng_after > 0) else none) -%}
+              {%- set real_target = (((cap * goal / 100) / avg_kwh100) * 100) | round(0) | int if avg_kwh100 is not none else none -%}
+              {%- set real_full = ((cap / avg_kwh100) * 100) | round(0) | int if avg_kwh100 is not none else none -%}
+              {%- set goal_parts = [] -%}
+              {%- if goal < 100 and target_km is not none -%}
+                {%- set ico_t = '✅' if (soc >= goal) else ('⚡' if is_chg else ('🔌' if is_plug else '🪫')) -%}
+                {%- set goal_parts = goal_parts + [ico_t ~ ' ' ~ goal ~ '% ' ~ target_km ~ (' (~' ~ real_target ~ ')' if real_target is not none else '') ~ ' km'] -%}
+              {%- endif -%}
+              {%- if full_km is not none -%}
+                {%- set ico_f = '✅' if (soc >= 99.5) else ('⚡' if is_chg else ('🔌' if is_plug else '🪫')) -%}
+                {%- set goal_parts = goal_parts + [ico_f ~ ' 100% ' ~ full_km ~ (' (~' ~ real_full ~ ')' if real_full is not none else '') ~ ' km'] -%}
+              {%- endif -%}
+              {{ (parts + goal_parts) | join(' · ') }}
+            grid_options:
+              columns: full
+              rows: auto
       - type: grid
         cards:
           - type: heading
@@ -145,11 +208,17 @@ views:
                   {%- endif %}
           - type: heading
             heading: 📜 Charging Log
+            visibility:
+              - condition: screen
+                media_query: "(min-width: 1025px)"
           - type: logbook
             entities:
               - switch.YOUR_MG_PREFIX_charging
               - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
             hours_to_show: 168
+            visibility:
+              - condition: screen
+                media_query: "(min-width: 1025px)"
       - type: grid
         cards:
           - type: heading
@@ -346,3 +415,16 @@ views:
               {% else %}
               *No monthly consumption recorded yet.*
               {% endif %}
+          - type: heading
+            heading: 📜 Charging Log
+            visibility:
+              - condition: screen
+                media_query: "(max-width: 1024px)"
+          - type: logbook
+            entities:
+              - switch.YOUR_MG_PREFIX_charging
+              - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+            hours_to_show: 168
+            visibility:
+              - condition: screen
+                media_query: "(max-width: 1024px)"
