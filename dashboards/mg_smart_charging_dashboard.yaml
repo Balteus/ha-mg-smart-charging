@@ -154,6 +154,92 @@ views:
         cards:
           - type: heading
             heading: 📊 Consumption & Temperature Overview
+          - type: custom:apexcharts-card
+            header:
+              show: true
+              title: Consumption vs. Temp (30d)
+              show_states: false
+            graph_span: 30d
+            apex_config:
+              plotOptions:
+                bar:
+                  columnWidth: "60%"
+            yaxis:
+              - id: consumption
+                min: 0
+                decimals: 1
+                apex_config:
+                  title:
+                    text: kWh/100km
+              - id: temp
+                opposite: true
+                decimals: 1
+                apex_config:
+                  title:
+                    text: °C
+            series:
+              - entity: input_number.mg_charging_last_day_kwh_per_100km
+                name: Consumption (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: column
+                float_precision: 1
+                color: "#6b7280"
+                opacity: 0.75
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_30d_history'];
+                  const hist = (hEnt && hEnt.attributes && hEnt.attributes.history) ? hEnt.attributes.history : [];
+                  return hist
+                    .slice()
+                    .reverse()
+                    .map((item) => {
+                      let ts;
+                      if (item.date) {
+                        ts = new Date(item.date + 'T12:00:00').getTime();
+                      } else if (item.d && item.d.includes('.')) {
+                        const [dd, mm] = item.d.split('.').map(Number);
+                        const now = new Date();
+                        let yr = now.getFullYear();
+                        if (mm > now.getMonth() + 1) yr -= 1;
+                        ts = new Date(yr, mm - 1, dd, 12, 0, 0).getTime();
+                      }
+                      return (ts && item.kwh100 !== null && item.kwh100 !== undefined)
+                        ? [ts, Number(item.kwh100)]
+                        : null;
+                    })
+                    .filter(Boolean);
+              - entity: sensor.mg_charging_outdoor_temp
+                name: Avg. Temp (°C)
+                unit: "°C"
+                yaxis_id: temp
+                type: line
+                stroke_width: 3.5
+                float_precision: 1
+                color: "#facc15"
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_30d_history'];
+                  const hist = (hEnt && hEnt.attributes && hEnt.attributes.history) ? hEnt.attributes.history : [];
+                  return hist
+                    .slice()
+                    .reverse()
+                    .map((item) => {
+                      let ts;
+                      if (item.date) {
+                        ts = new Date(item.date + 'T12:00:00').getTime();
+                      } else if (item.d && item.d.includes('.')) {
+                        const [dd, mm] = item.d.split('.').map(Number);
+                        const now = new Date();
+                        let yr = now.getFullYear();
+                        if (mm > now.getMonth() + 1) yr -= 1;
+                        ts = new Date(yr, mm - 1, dd, 12, 0, 0).getTime();
+                      }
+                      return (ts && item.temp !== null && item.temp !== undefined)
+                        ? [ts, Number(item.temp)]
+                        : null;
+                    })
+                    .filter(Boolean);
           - type: markdown
             title: 30-Day Overview (kWh/100km & Temp)
             content: |
@@ -166,13 +252,19 @@ views:
               {%- set kwh100 = item.kwh100 -%}
               {%- set kwh = item.kwh | float(0) -%}
               {%- set pre = item.preheat -%}
-              {%- set has_pre = pre is not none and pre | float(0) > 0 -%}
+              {%- set pre_bat_raw = item.preheat_battery if item.preheat_battery is defined else none -%}
+              {%- set pre_grid_raw = item.preheat_grid if item.preheat_grid is defined else none -%}
+              {%- set has_split = (pre_bat_raw is not none) or (pre_grid_raw is not none) -%}
+              {%- set pre_bat = (pre_bat_raw | float(0)) if has_split else (pre | float(0) if pre is not none else 0.0) -%}
+              {%- set pre_grid = (pre_grid_raw | float(0)) if has_split else 0.0 -%}
+              {%- set pre_total = (pre | float(0)) if pre is not none else (pre_bat + pre_grid) -%}
+              {%- set has_pre = pre_total > 0 -%}
               {%- if kwh100 is not none -%}
                 {%- set bars = [1, [10, ((kwh100 | float) / 3) | round(0) | int] | min] | max -%}
                 {%- set bar_str = '█' * bars -%}
                 {%- set drive_str = '' -%}
-                {%- if has_pre and km >= 1 and kwh > (pre | float) -%}
-                  {%- set drive_kwh100 = ((kwh - (pre | float)) / km) * 100 -%}
+                {%- if pre_bat > 0 and km >= 1 and kwh > pre_bat -%}
+                  {%- set drive_kwh100 = ((kwh - pre_bat) / km) * 100 -%}
                   {%- set drive_str = ' (🚗 ' ~ ('%.1f' | format(drive_kwh100)) ~ ')' -%}
                 {%- endif -%}
                 {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' ~ drive_str -%}
@@ -180,7 +272,22 @@ views:
                 {%- set bar_str = '░' -%}
                 {%- set val_str = ('%.2f' | format(kwh)) ~ ' kWh (0 km)' -%}
               {%- endif -%}
-              {%- set pre_str = (' · 🔥' ~ ('%.1f' | format(pre | float)) ~ ' kWh') if has_pre else '' -%}
+              {%- if has_pre -%}
+                {%- if has_split -%}
+                  {%- if (pre_grid | round(1)) > 0 and (pre_bat | round(1)) > 0 -%}
+                    {%- set pre_src = ' (🔌 ' ~ ('%.1f' | format(pre_grid)) ~ ' + 🔋 ' ~ ('%.1f' | format(pre_bat)) ~ ')' -%}
+                  {%- elif (pre_grid | round(1)) > 0 -%}
+                    {%- set pre_src = ' (🔌 Grid)' -%}
+                  {%- else -%}
+                    {%- set pre_src = ' (🔋 Battery)' -%}
+                  {%- endif -%}
+                {%- else -%}
+                  {%- set pre_src = '' -%}
+                {%- endif -%}
+                {%- set pre_str = ' · 🔥 ' ~ ('%.1f' | format(pre_total)) ~ ' kWh' ~ pre_src -%}
+              {%- else -%}
+                {%- set pre_str = '' -%}
+              {%- endif -%}
               | {{ item.d }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }} |
               {% endfor %}
               {% else %}
@@ -198,13 +305,19 @@ views:
               {%- set kwh100 = item.kwh100 -%}
               {%- set kwh = item.kwh | float(0) -%}
               {%- set pre = item.preheat -%}
-              {%- set has_pre = pre is not none and pre | float(0) > 0 -%}
+              {%- set pre_bat_raw = item.preheat_battery if item.preheat_battery is defined else none -%}
+              {%- set pre_grid_raw = item.preheat_grid if item.preheat_grid is defined else none -%}
+              {%- set has_split = (pre_bat_raw is not none) or (pre_grid_raw is not none) -%}
+              {%- set pre_bat = (pre_bat_raw | float(0)) if has_split else (pre | float(0) if pre is not none else 0.0) -%}
+              {%- set pre_grid = (pre_grid_raw | float(0)) if has_split else 0.0 -%}
+              {%- set pre_total = (pre | float(0)) if pre is not none else (pre_bat + pre_grid) -%}
+              {%- set has_pre = pre_total > 0 -%}
               {%- if kwh100 is not none -%}
                 {%- set bars = [1, [10, ((kwh100 | float) / 3) | round(0) | int] | min] | max -%}
                 {%- set bar_str = '█' * bars -%}
                 {%- set drive_str = '' -%}
-                {%- if has_pre and km >= 1 and kwh > (pre | float) -%}
-                  {%- set drive_kwh100 = ((kwh - (pre | float)) / km) * 100 -%}
+                {%- if pre_bat > 0 and km >= 1 and kwh > pre_bat -%}
+                  {%- set drive_kwh100 = ((kwh - pre_bat) / km) * 100 -%}
                   {%- set drive_str = ' (🚗 ' ~ ('%.1f' | format(drive_kwh100)) ~ ')' -%}
                 {%- endif -%}
                 {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' ~ drive_str -%}
@@ -212,7 +325,22 @@ views:
                 {%- set bar_str = '░' -%}
                 {%- set val_str = ('%.1f' | format(kwh)) ~ ' kWh' -%}
               {%- endif -%}
-              {%- set pre_str = (' · 🔥' ~ ('%.1f' | format(pre | float)) ~ ' kWh') if has_pre else '' -%}
+              {%- if has_pre -%}
+                {%- if has_split -%}
+                  {%- if (pre_grid | round(1)) > 0 and (pre_bat | round(1)) > 0 -%}
+                    {%- set pre_src = ' (🔌 ' ~ ('%.1f' | format(pre_grid)) ~ ' + 🔋 ' ~ ('%.1f' | format(pre_bat)) ~ ')' -%}
+                  {%- elif (pre_grid | round(1)) > 0 -%}
+                    {%- set pre_src = ' (🔌 Grid)' -%}
+                  {%- else -%}
+                    {%- set pre_src = ' (🔋 Battery)' -%}
+                  {%- endif -%}
+                {%- else -%}
+                  {%- set pre_src = '' -%}
+                {%- endif -%}
+                {%- set pre_str = ' · 🔥 ' ~ ('%.1f' | format(pre_total)) ~ ' kWh' ~ pre_src -%}
+              {%- else -%}
+                {%- set pre_str = '' -%}
+              {%- endif -%}
               | {{ item.m }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }} |
               {% endfor %}
               {% else %}

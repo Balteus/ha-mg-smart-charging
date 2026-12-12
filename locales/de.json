@@ -105,10 +105,15 @@
   "alias: \"MG Smart Charging: Track daily charged energy\"": "alias: \"MG Smart Charging: Geladene Tagesenergie erfassen\"",
   "alias: \"MG Smart Charging: Log daily & monthly consumption\"": "alias: \"MG Smart Charging: Tages- & Monatsverbrauch protokollieren\"",
   "heading: 📊 Consumption & Temperature Overview": "heading: 📊 Verbrauchs- & Temperaturübersicht",
+  "title: Consumption vs. Temp (30d)": "title: Verbrauch vs. Temp. (30 Tage)",
+  "name: Consumption (kWh/100km)": "name: Verbrauch (kWh/100km)",
+  "name: Avg. Temp (°C)": "name: Ø Temp. (°C)",
   "title: 30-Day Overview (kWh/100km & Temp)": "title: 30-Tage-Übersicht (kWh/100km & Temp.)",
   "title: 12-Month Overview (kWh/100km & Temp)": "title: 12-Monats-Übersicht (kWh/100km & Temp.)",
   "| Day | km | Temp | Consumption |": "| Tag | km | Temp | Verbrauch |",
   "| Month | km | Ø Temp | Consumption |": "| Monat | km | Ø Temp | Verbrauch |",
+  "' (🔌 Grid)'": "' (🔌 Stromnetz)'",
+  "' (🔋 Battery)'": "' (🔋 Akku)'",
   "*No daily consumption recorded yet (updates daily at 23:58).*": "*Noch kein Tagesverbrauch aufgezeichnet (Aktualisierung täglich um 23:58 Uhr).*",
   "*No monthly consumption recorded yet.*": "*Noch kein Monatsverbrauch aufgezeichnet.*"
 }

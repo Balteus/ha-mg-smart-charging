@@ -72,6 +72,22 @@ input_number:
     unit_of_measurement: kWh
     mode: box
 
+  mg_charging_prev_day_preheat_battery_kwh:
+    name: "MG Charging: Prev Day Battery Preheat (Internal)"
+    min: -1
+    max: 100000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_prev_day_preheat_grid_kwh:
+    name: "MG Charging: Prev Day Grid Preheat (Internal)"
+    min: -1
+    max: 100000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
   mg_charging_last_battery_energy_kwh:
     name: "MG Charging: Last Battery Energy (Internal)"
     min: -1
@@ -124,6 +140,22 @@ input_number:
 
   mg_charging_month_preheat_kwh:
     name: "MG Charging: Current Month Preheat Energy (Internal)"
+    min: 0
+    max: 5000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_month_preheat_battery_kwh:
+    name: "MG Charging: Current Month Battery Preheat (Internal)"
+    min: 0
+    max: 5000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_month_preheat_grid_kwh:
+    name: "MG Charging: Current Month Grid Preheat (Internal)"
     min: 0
     max: 5000
     step: 0.01
@@ -212,8 +244,11 @@ template:
         state_class: measurement
         state: >-
           {% set preheat_t = states('sensor.mg_preheat_outdoor_temp') %}
+          {% set preheat_de_t = states('sensor.mg_vorheizen_aussentemperatur') %}
           {% if preheat_t not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_t) %}
             {{ preheat_t | float | round(1) }}
+          {% elif preheat_de_t not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_de_t) %}
+            {{ preheat_de_t | float | round(1) }}
           {% elif state_attr('weather.forecast_home', 'temperature') | is_number %}
             {{ state_attr('weather.forecast_home', 'temperature') | float | round(1) }}
           {% elif states('sensor.YOUR_MG_PREFIX_exterior_temperature') | is_number %}
@@ -245,6 +280,8 @@ template:
               'kwh': trigger.event.data.kwh,
               'kwh100': trigger.event.data.kwh100,
               'preheat': trigger.event.data.preheat,
+              'preheat_battery': trigger.event.data.preheat_battery | default(none),
+              'preheat_grid': trigger.event.data.preheat_grid | default(none),
               'temp': trigger.event.data.temp
             } %}
             {% set ns = namespace(keep=[]) %}
@@ -276,6 +313,8 @@ template:
               'kwh': trigger.event.data.kwh,
               'kwh100': trigger.event.data.kwh100,
               'preheat': trigger.event.data.preheat,
+              'preheat_battery': trigger.event.data.preheat_battery | default(none),
+              'preheat_grid': trigger.event.data.preheat_grid | default(none),
               'temp': trigger.event.data.temp
             } %}
             {% set filtered = prev | rejectattr('m', 'equalto', m_key) | list %}
@@ -845,10 +884,14 @@ automation:
         not_to:
           - unknown
           - unavailable
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
     actions:
       - variables:
-          trig_eid: "{{ trigger.entity_id }}"
-          trig_val: "{{ trigger.to_state.state if trigger.to_state is not none else '' }}"
+          trig_eid: "{{ trigger.entity_id if trigger.entity_id is defined else '' }}"
+          trig_val: "{{ trigger.to_state.state if trigger.to_state is defined and trigger.to_state is not none else '' }}"
       - if:
           - condition: template
             value_template: "{{ trig_eid == 'sensor.YOUR_MG_PREFIX_mileage' }}"
@@ -882,7 +925,7 @@ automation:
         else:
           - if:
               - condition: template
-                value_template: "{{ is_number(trig_val) and (trig_val | float(-1)) >= 0 }}"
+                value_template: "{{ trig_eid == 'sensor.YOUR_MG_PREFIX_battery_energy' and is_number(trig_val) and (trig_val | float(-1)) >= 0 }}"
             then:
               - delay:
                   seconds: 1
@@ -890,9 +933,6 @@ automation:
                   e_cur: "{{ trig_val | float | round(3) }}"
                   e_last: "{{ states('input_number.mg_charging_last_battery_energy_kwh') | float(-1) }}"
                   e_prev: "{{ states('input_number.mg_charging_prev_day_energy_kwh') | float(-1) }}"
-                  preheat_raw: "{{ states('input_number.mg_preheat_total_energy_kwh') }}"
-                  has_preheat: "{{ preheat_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_raw) }}"
-                  preheat_prev: "{{ states('input_number.mg_charging_prev_day_preheat_kwh') | float(-1) }}"
                   recently_charging: >-
                     {% set now_ts = as_timestamp(now()) %}
                     {% set sw_ch = states.switch.YOUR_MG_PREFIX_charging %}
@@ -957,15 +997,90 @@ automation:
                       entity_id: input_number.mg_charging_prev_day_energy_kwh
                     data:
                       value: "{{ e_cur | float | round(2) }}"
-              - if:
-                  - condition: template
-                    value_template: "{{ has_preheat and preheat_prev | float < 0 }}"
-                then:
-                  - action: input_number.set_value
-                    target:
-                      entity_id: input_number.mg_charging_prev_day_preheat_kwh
-                    data:
-                      value: "{{ preheat_raw | float | round(2) }}"
+      - variables:
+          e_raw: "{{ states('sensor.YOUR_MG_PREFIX_battery_energy') }}"
+          km_raw: "{{ states('sensor.YOUR_MG_PREFIX_mileage') }}"
+          preheat_raw: "{{ states('input_number.mg_preheat_total_energy_kwh') }}"
+          has_preheat: "{{ preheat_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_raw) }}"
+          preheat_prev: "{{ states('input_number.mg_charging_prev_day_preheat_kwh') | float(-1) }}"
+          preheat_bat_raw: "{{ states('input_number.mg_preheat_total_battery_energy_kwh') }}"
+          has_preheat_bat: "{{ preheat_bat_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_bat_raw) }}"
+          preheat_bat_prev: "{{ states('input_number.mg_charging_prev_day_preheat_battery_kwh') | float(-1) }}"
+          preheat_grid_raw: "{{ states('input_number.mg_preheat_total_grid_energy_kwh') }}"
+          has_preheat_grid: "{{ preheat_grid_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_grid_raw) }}"
+          preheat_grid_prev: "{{ states('input_number.mg_charging_prev_day_preheat_grid_kwh') | float(-1) }}"
+      - if:
+          - condition: template
+            value_template: "{{ states('input_number.mg_charging_today_charged_kwh') in ['unknown', 'unavailable'] }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_charged_kwh
+            data:
+              value: 0
+      - if:
+          - condition: template
+            value_template: "{{ is_number(e_raw) and (e_raw | float(-1)) >= 0 and (states('input_number.mg_charging_last_battery_energy_kwh') | float(-1)) < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_last_battery_energy_kwh
+            data:
+              value: "{{ e_raw | float | round(3) }}"
+      - if:
+          - condition: template
+            value_template: "{{ is_number(e_raw) and (e_raw | float(-1)) >= 0 and (states('input_number.mg_charging_prev_day_energy_kwh') | float(-1)) < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_prev_day_energy_kwh
+            data:
+              value: "{{ e_raw | float | round(2) }}"
+      - if:
+          - condition: template
+            value_template: "{{ is_number(km_raw) and (km_raw | float(-1)) >= 0 and (states('input_number.mg_charging_last_mileage') | float(-1)) < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_last_mileage
+            data:
+              value: "{{ km_raw | float | round(0) | int }}"
+      - if:
+          - condition: template
+            value_template: "{{ is_number(km_raw) and (km_raw | float(-1)) >= 0 and (states('input_number.mg_charging_prev_day_mileage') | float(-1)) < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_prev_day_mileage
+            data:
+              value: "{{ km_raw | float | round(0) | int }}"
+      - if:
+          - condition: template
+            value_template: "{{ has_preheat and preheat_prev | float < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_prev_day_preheat_kwh
+            data:
+              value: "{{ preheat_raw | float | round(2) }}"
+      - if:
+          - condition: template
+            value_template: "{{ has_preheat_bat and preheat_bat_prev | float < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_prev_day_preheat_battery_kwh
+            data:
+              value: "{{ preheat_bat_raw | float | round(2) }}"
+      - if:
+          - condition: template
+            value_template: "{{ has_preheat_grid and preheat_grid_prev | float < 0 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_prev_day_preheat_grid_kwh
+            data:
+              value: "{{ preheat_grid_raw | float | round(2) }}"
     mode: queued
     max: 20
 
@@ -1041,6 +1156,15 @@ automation:
           has_preheat: "{{ preheat_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_raw) }}"
           preheat_now: "{{ preheat_raw | float(0) if has_preheat else -1 }}"
           preheat_prev: "{{ states('input_number.mg_charging_prev_day_preheat_kwh') | float(-1) }}"
+          preheat_bat_raw: "{{ states('input_number.mg_preheat_total_battery_energy_kwh') }}"
+          has_preheat_bat: "{{ preheat_bat_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_bat_raw) }}"
+          preheat_bat_now: "{{ preheat_bat_raw | float(0) if has_preheat_bat else -1 }}"
+          preheat_bat_prev: "{{ states('input_number.mg_charging_prev_day_preheat_battery_kwh') | float(-1) }}"
+          preheat_grid_raw: "{{ states('input_number.mg_preheat_total_grid_energy_kwh') }}"
+          has_preheat_grid: "{{ preheat_grid_raw not in ['unknown', 'unavailable', 'none', ''] and is_number(preheat_grid_raw) }}"
+          preheat_grid_now: "{{ preheat_grid_raw | float(0) if has_preheat_grid else -1 }}"
+          preheat_grid_prev: "{{ states('input_number.mg_charging_prev_day_preheat_grid_kwh') | float(-1) }}"
+          has_preheat_split: "{{ has_preheat_bat and has_preheat_grid }}"
           avg_temp: "{{ states('sensor.mg_charging_daily_avg_temp') | float(states('sensor.mg_charging_outdoor_temp') | float(10.0)) | round(1) }}"
           cur_month: "{{ target_month }}"
           stored_month: "{{ states('input_text.mg_charging_current_month') | trim }}"
@@ -1059,10 +1183,14 @@ automation:
                   today_km=0,
                   today_kwh=0.0,
                   today_pre=none,
+                  today_pre_bat=none,
+                  today_pre_grid=none,
                   today_temp=avg_temp | float,
                   m_km=0,
                   m_kwh=0.0,
                   m_pre=0.0,
+                  m_pre_bat=0.0,
+                  m_pre_grid=0.0,
                   m_temp_sum=0.0,
                   m_days=0,
                   stop_legacy=false
@@ -1089,14 +1217,32 @@ automation:
                     {% set ns.today_km = item.get('km', 0) | int(0) %}
                     {% set ns.today_kwh = item.get('kwh', 0) | float(0) %}
                     {% set ns.today_pre = item.get('preheat') %}
+                    {% set ns.today_pre_bat = item.get('preheat_battery') %}
+                    {% set ns.today_pre_grid = item.get('preheat_grid') %}
                     {% set ns.today_temp = item.get('temp', avg_temp) | float(avg_temp) %}
                   {% endif %}
                   {% if in_month %}
                     {% set ns.m_km = ns.m_km + (item.get('km', 0) | int(0)) %}
                     {% set ns.m_kwh = ns.m_kwh + (item.get('kwh', 0) | float(0)) %}
                     {% set ipre = item.get('preheat') %}
+                    {% set ipre_bat = item.get('preheat_battery') %}
+                    {% set ipre_grid = item.get('preheat_grid') %}
                     {% if ipre is not none and is_number(ipre) %}
                       {% set ns.m_pre = ns.m_pre + (ipre | float(0)) %}
+                      {% if ipre_bat is not none and is_number(ipre_bat) %}
+                        {% set ns.m_pre_bat = ns.m_pre_bat + (ipre_bat | float(0)) %}
+                      {% else %}
+                        {% set ns.m_pre_bat = ns.m_pre_bat + (ipre | float(0)) %}
+                      {% endif %}
+                      {% if ipre_grid is not none and is_number(ipre_grid) %}
+                        {% set ns.m_pre_grid = ns.m_pre_grid + (ipre_grid | float(0)) %}
+                      {% endif %}
+                    {% elif ipre_bat is not none and is_number(ipre_bat) %}
+                      {% set ns.m_pre_bat = ns.m_pre_bat + (ipre_bat | float(0)) %}
+                      {% set ns.m_pre = ns.m_pre + (ipre_bat | float(0)) + (ipre_grid | float(0) if (ipre_grid is not none and is_number(ipre_grid)) else 0.0) %}
+                      {% if ipre_grid is not none and is_number(ipre_grid) %}
+                        {% set ns.m_pre_grid = ns.m_pre_grid + (ipre_grid | float(0)) %}
+                      {% endif %}
                     {% endif %}
                     {% set ns.m_temp_sum = ns.m_temp_sum + (item.get('temp', avg_temp) | float(avg_temp)) %}
                     {% set ns.m_days = ns.m_days + 1 %}
@@ -1107,18 +1253,62 @@ automation:
                   'today_km': ns.today_km,
                   'today_kwh': ns.today_kwh | round(2),
                   'today_pre': ns.today_pre,
+                  'today_pre_bat': ns.today_pre_bat,
+                  'today_pre_grid': ns.today_pre_grid,
                   'today_temp': ns.today_temp | round(1),
                   'm_km': ns.m_km,
                   'm_kwh': ns.m_kwh | round(2),
                   'm_pre': ns.m_pre | round(2),
+                  'm_pre_bat': ns.m_pre_bat | round(2),
+                  'm_pre_grid': ns.m_pre_grid | round(2),
                   'm_temp_sum': ns.m_temp_sum | round(1),
                   'm_days': ns.m_days
                 } }}
               is_same_day: "{{ last_recorded_date == target_date and hist30_summary.found_today }}"
               km_delta: "{{ [0, (km_now | float - km_prev | float)] | max | round(0) | int }}"
               kwh_delta: "{{ [0, (e_prev | float - e_now | float + charged_today | float)] | max | round(2) }}"
+              preheat_bat_delta: >-
+                {% if has_preheat_split %}
+                  {% if preheat_bat_prev | float >= 0 %}
+                    {% if preheat_bat_now | float >= preheat_bat_prev | float %}
+                      {{ (preheat_bat_now | float - preheat_bat_prev | float) | round(2) }}
+                    {% else %}
+                      {{ [0, preheat_bat_now | float] | max | round(2) }}
+                    {% endif %}
+                  {% elif preheat_prev | float >= 0 %}
+                    {{ [0, preheat_bat_now | float] | max | round(2) }}
+                  {% else %}
+                    {{ none }}
+                  {% endif %}
+                {% elif has_preheat and preheat_prev | float >= 0 %}
+                  {% if preheat_now | float >= preheat_prev | float %}
+                    {{ (preheat_now | float - preheat_prev | float) | round(2) }}
+                  {% else %}
+                    {{ [0, preheat_now | float] | max | round(2) }}
+                  {% endif %}
+                {% else %}
+                  {{ none }}
+                {% endif %}
+              preheat_grid_delta: >-
+                {% if has_preheat_split %}
+                  {% if preheat_grid_prev | float >= 0 %}
+                    {% if preheat_grid_now | float >= preheat_grid_prev | float %}
+                      {{ (preheat_grid_now | float - preheat_grid_prev | float) | round(2) }}
+                    {% else %}
+                      {{ [0, preheat_grid_now | float] | max | round(2) }}
+                    {% endif %}
+                  {% elif preheat_prev | float >= 0 %}
+                    {{ [0, preheat_grid_now | float] | max | round(2) }}
+                  {% else %}
+                    {{ none }}
+                  {% endif %}
+                {% else %}
+                  {{ none }}
+                {% endif %}
               preheat_delta: >-
-                {% if has_preheat and preheat_prev | float >= 0 %}
+                {% if has_preheat_split and preheat_bat_delta is not none and preheat_grid_delta is not none %}
+                  {{ ((preheat_bat_delta | float(0)) + (preheat_grid_delta | float(0))) | round(2) }}
+                {% elif has_preheat and preheat_prev | float >= 0 %}
                   {% if preheat_now | float >= preheat_prev | float %}
                     {{ (preheat_now | float - preheat_prev | float) | round(2) }}
                   {% else %}
@@ -1130,6 +1320,27 @@ automation:
               km_today: "{{ ((hist30_summary.today_km | int(0)) + (km_delta | int)) if is_same_day else (km_delta | int) }}"
               kwh_today: "{{ ((hist30_summary.today_kwh | float(0)) + (kwh_delta | float)) | round(2) if is_same_day else (kwh_delta | float) }}"
               kwh100_today: "{{ ((kwh_today | float / km_today | float) * 100) | round(1) if km_today | int >= 1 else none }}"
+              preheat_bat_today: >-
+                {% if has_preheat_split %}
+                  {% if is_same_day %}
+                    {% set prev_bat = hist30_summary.today_pre_bat if hist30_summary.today_pre_bat is not none else (hist30_summary.today_pre | float(0)) %}
+                    {{ ((prev_bat | float(0)) + (preheat_bat_delta | float(0))) | round(2) }}
+                  {% else %}
+                    {{ preheat_bat_delta }}
+                  {% endif %}
+                {% else %}
+                  {{ none }}
+                {% endif %}
+              preheat_grid_today: >-
+                {% if has_preheat_split %}
+                  {% if is_same_day %}
+                    {{ ((hist30_summary.today_pre_grid | float(0)) + (preheat_grid_delta | float(0))) | round(2) }}
+                  {% else %}
+                    {{ preheat_grid_delta }}
+                  {% endif %}
+                {% else %}
+                  {{ none }}
+                {% endif %}
               preheat_today: >-
                 {% if is_same_day %}
                   {% if preheat_delta is not none %}
@@ -1143,20 +1354,28 @@ automation:
               cur_m_km: "{{ states('input_number.mg_charging_month_km') | float(0) }}"
               cur_m_kwh: "{{ states('input_number.mg_charging_month_kwh') | float(0) }}"
               cur_m_pre: "{{ states('input_number.mg_charging_month_preheat_kwh') | float(0) }}"
+              cur_m_pre_bat: "{{ states('input_number.mg_charging_month_preheat_battery_kwh') | float(0) }}"
+              cur_m_pre_grid: "{{ states('input_number.mg_charging_month_preheat_grid_kwh') | float(0) }}"
               cur_m_temp_sum: "{{ states('input_number.mg_charging_month_temp_sum') | float(0) }}"
               cur_m_days: "{{ states('input_number.mg_charging_month_days') | int(0) }}"
               use_hist_base: >-
                 {{ stored_month != cur_month or
                    (cur_m_days | int) < (hist30_summary.m_days | int) or
                    (cur_m_km | float) < (hist30_summary.m_km | float) }}
+              need_split_hist_seed: >-
+                {{ use_hist_base or ((cur_m_pre | float) > 0 and (cur_m_pre_bat | float + cur_m_pre_grid | float) == 0) }}
               base_km: "{{ (hist30_summary.m_km if use_hist_base else cur_m_km) | float }}"
               base_kwh: "{{ (hist30_summary.m_kwh if use_hist_base else cur_m_kwh) | float }}"
               base_pre: "{{ (hist30_summary.m_pre if use_hist_base else cur_m_pre) | float }}"
+              base_pre_bat: "{{ (hist30_summary.m_pre_bat if need_split_hist_seed else cur_m_pre_bat) | float }}"
+              base_pre_grid: "{{ (hist30_summary.m_pre_grid if need_split_hist_seed else cur_m_pre_grid) | float }}"
               base_temp_sum: "{{ (hist30_summary.m_temp_sum if use_hist_base else cur_m_temp_sum) | float }}"
               base_days: "{{ (hist30_summary.m_days if use_hist_base else cur_m_days) | int }}"
               m_km: "{{ (base_km | float + km_delta | float) | round(0) | int }}"
               m_kwh: "{{ (base_kwh | float + kwh_delta | float) | round(2) }}"
               m_pre: "{{ (base_pre | float + (preheat_delta | float(0) if preheat_delta is not none else 0)) | round(2) }}"
+              m_pre_bat: "{{ (base_pre_bat | float + (preheat_bat_delta | float(0) if preheat_bat_delta is not none else 0)) | round(2) }}"
+              m_pre_grid: "{{ (base_pre_grid | float + (preheat_grid_delta | float(0) if preheat_grid_delta is not none else 0)) | round(2) }}"
               m_temp_sum: >-
                 {% set t_delta = (avg_temp | float - hist30_summary.today_temp | float) if is_same_day else (avg_temp | float) %}
                 {{ (base_temp_sum | float + t_delta) | round(1) }}
@@ -1181,6 +1400,8 @@ automation:
               kwh: "{{ kwh_today }}"
               kwh100: "{{ kwh100_today }}"
               preheat: "{{ preheat_today }}"
+              preheat_battery: "{{ preheat_bat_today }}"
+              preheat_grid: "{{ preheat_grid_today }}"
               temp: "{{ avg_temp }}"
           - action: input_text.set_value
             target:
@@ -1209,6 +1430,16 @@ automation:
               value: "{{ m_pre }}"
           - action: input_number.set_value
             target:
+              entity_id: input_number.mg_charging_month_preheat_battery_kwh
+            data:
+              value: "{{ m_pre_bat }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_month_preheat_grid_kwh
+            data:
+              value: "{{ m_pre_grid }}"
+          - action: input_number.set_value
+            target:
               entity_id: input_number.mg_charging_month_temp_sum
             data:
               value: "{{ m_temp_sum }}"
@@ -1224,6 +1455,8 @@ automation:
               kwh: "{{ m_kwh }}"
               kwh100: "{{ m_kwh100 }}"
               preheat: "{{ m_pre if (has_preheat or (m_pre | float(0)) > 0) else none }}"
+              preheat_battery: "{{ m_pre_bat if (has_preheat_split or (m_pre_grid | float(0)) > 0) else none }}"
+              preheat_grid: "{{ m_pre_grid if (has_preheat_split or (m_pre_grid | float(0)) > 0) else none }}"
               temp: "{{ m_temp }}"
       - if:
           - condition: template
@@ -1263,4 +1496,22 @@ automation:
                   entity_id: input_number.mg_charging_prev_day_preheat_kwh
                 data:
                   value: "{{ preheat_now | float | round(2) }}"
+          - if:
+              - condition: template
+                value_template: "{{ has_preheat_bat }}"
+            then:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.mg_charging_prev_day_preheat_battery_kwh
+                data:
+                  value: "{{ preheat_bat_now | float | round(2) }}"
+          - if:
+              - condition: template
+                value_template: "{{ has_preheat_grid }}"
+            then:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.mg_charging_prev_day_preheat_grid_kwh
+                data:
+                  value: "{{ preheat_grid_now | float | round(2) }}"
     mode: single

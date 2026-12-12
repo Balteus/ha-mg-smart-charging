@@ -4,7 +4,7 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 - **Configurable Charge Limit (20%–100%, 5% steps)** with automatic charging stop when the target State of Charge (SoC) is reached.
 - **100% Override Toggle** to temporarily bypass the charge limit for full charges.
 - **Average AC Charging Power Learning** after completed sessions to estimate remaining charging time and finish time accurately, even before live power is reported.
-- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (optionally highlighting the preheat energy share alongside total consumption when `ha-mg-smart-preheat` is installed).
+- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (optionally separating battery-sourced vs. grid-sourced preheat energy when `ha-mg-smart-preheat` is installed, so only battery-sourced preheat is deducted from driving consumption).
 - **Clean Charging Dashboard** showing live battery & charging metrics, energy demand (net and from wall), estimated completion time, and consumption history tables.
 
 ## Screenshots
@@ -19,7 +19,8 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 ## Prerequisites
 
 1. A working MG / SAIC iSMART integration in Home Assistant (e.g., `sensor.<prefix>_state_of_charge`, `switch.<prefix>_charging`).
-2. Home Assistant packages enabled in `configuration.yaml`:
+2. [`apexcharts-card`](https://github.com/RomRider/apexcharts-card) (via HACS) for the combined dual-Y-axis Consumption vs. Temperature chart.
+3. Home Assistant packages enabled in `configuration.yaml`:
    ```yaml
    homeassistant:
      packages: !include_dir_named packages
