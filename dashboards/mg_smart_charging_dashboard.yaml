@@ -228,6 +228,14 @@ views:
                   **Cache Check:** {% if is_chg %}Paused *(live polling active)*{% elif cache_time_str %}{{ c_res or 'Checked' }} at {{ cache_time_str }}{% if c_car_str %} *(car copy {{ c_car_str }}{% if c_soc is not none %}, {{ c_soc | round(0) | int }}%{% endif %})*{% endif %}{% else %}Waiting for first 10-min check{% endif %}
           - type: heading
             heading: 📜 Charging Log
+            badges:
+              - type: entity
+                entity: switch.YOUR_MG_PREFIX_charging
+                icon: mdi:open-in-new
+                show_state: false
+                tap_action:
+                  action: navigate
+                  navigation_path: /logbook?entity_id=switch.YOUR_MG_PREFIX_charging,binary_sensor.YOUR_MG_PREFIX_charging_gun_state
             visibility:
               - condition: screen
                 media_query: "(min-width: 1025px)"
@@ -236,6 +244,9 @@ views:
               - switch.YOUR_MG_PREFIX_charging
               - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
             hours_to_show: 168
+            grid_options:
+              columns: 12
+              rows: 8
             visibility:
               - condition: screen
                 media_query: "(min-width: 1025px)"
@@ -465,6 +476,14 @@ views:
               {% endif %}
           - type: heading
             heading: 📜 Charging Log
+            badges:
+              - type: entity
+                entity: switch.YOUR_MG_PREFIX_charging
+                icon: mdi:open-in-new
+                show_state: false
+                tap_action:
+                  action: navigate
+                  navigation_path: /logbook?entity_id=switch.YOUR_MG_PREFIX_charging,binary_sensor.YOUR_MG_PREFIX_charging_gun_state
             visibility:
               - condition: screen
                 media_query: "(max-width: 1024px)"
@@ -473,6 +492,9 @@ views:
               - switch.YOUR_MG_PREFIX_charging
               - binary_sensor.YOUR_MG_PREFIX_charging_gun_state
             hours_to_show: 168
+            grid_options:
+              columns: 12
+              rows: 8
             visibility:
               - condition: screen
                 media_query: "(max-width: 1024px)"
