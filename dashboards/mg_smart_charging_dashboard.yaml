@@ -518,9 +518,8 @@ views:
                     {%- set ns.warns = ns.warns + ['Holiday Mode is on — automatic polling and 10m cache detection are paused.'] -%}
                   {%- endif -%}
                   {%- if is_chg and quiet_on -%}
-                    {%- set ns.warns = ns.warns + ['Quiet Charging is on while charging — this blocks regular SoC polling needed for target cutoff.'] -%}
-                  {%- endif -%}
-                  {%- if is_chg and poll_min is not none and poll_min > 5 -%}
+                    {%- set ns.warns = ns.warns + ['Quiet Charging is on while charging — this blocks regular 5 min SoC polling (next check delayed to ' ~ (next_ts | timestamp_custom('%H:%M', true) if next_ts > 0 else 'later') ~ '). Disable Quiet Charging in MG SAIC → Configure.'] -%}
+                  {%- elif is_chg and poll_min is not none and poll_min > 5 -%}
                     {%- set ns.warns = ns.warns + ['AC Charging Update Interval is ' ~ poll_min ~ ' min — set to 5 min in MG SAIC → Configure for more accurate cutoff.'] -%}
                   {%- endif -%}
                   {%- if not is_chg and not is_drv and not holiday_on and (poll_min is none or poll_min > 60) and (cache_age_min is none or cache_age_min > 25) -%}
