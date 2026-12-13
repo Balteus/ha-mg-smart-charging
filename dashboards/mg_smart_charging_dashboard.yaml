@@ -61,7 +61,30 @@ views:
                 {%- set ico_f = '✅' if (soc >= 99.5) else ('⚡' if is_chg else ('🔌' if is_plug else '🪫')) -%}
                 {%- set goal_parts = goal_parts + [ico_f ~ ' 100% ' ~ full_km ~ (' (~' ~ real_full ~ ')' if real_full is not none else '') ~ ' km'] -%}
               {%- endif -%}
-              {{ (parts + goal_parts) | join(' · ') }}
+              {%- set live_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) -%}
+              {%- set raw_default = states('input_number.mg_default_charging_power') | float(7.5) -%}
+              {%- set default_kw = raw_default if raw_default > 0.5 else 8.8 -%}
+              {%- set est_raw = states('sensor.mg_charging_estimated_minutes') -%}
+              {%- set est_settled = state_attr('sensor.mg_charging_estimated_minutes', 'settled') | default(false) -%}
+              {%- set est_settling = state_attr('sensor.mg_charging_estimated_minutes', 'settling') | default(false) -%}
+              {%- set eff_kw = state_attr('sensor.mg_charging_estimated_minutes', 'effective_kw') | float(default_kw) -%}
+              {%- set chg_line = '' -%}
+              {%- if is_chg and soc >= 0 -%}
+                {%- set chg_e = cap * soc / 100 -%}
+                {%- set need_kwh = [0, cap * (goal - soc) / 100] | max -%}
+                {%- set total_min = (est_raw | int) if is_number(est_raw) else (((need_kwh / (live_kw if live_kw > 0.5 else default_kw)) * 60) | round(0) | int) -%}
+                {%- set hrs = total_min // 60 -%}
+                {%- set mins = total_min % 60 -%}
+                {%- set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') -%}
+                {%- set pwr_txt = ('%.1f' | format(live_kw)) if (est_settled and live_kw > 0.5) else ('~' ~ ('%.1f' | format(eff_kw))) -%}
+                {%- if need_kwh > 0 -%}
+                  {%- set chg_line = '⚡ ' ~ ('%.1f' | format(soc)) ~ ' % (' ~ ('%.1f' | format(chg_e)) ~ ' / ' ~ ('%.1f' | format(cap)) ~ ' kWh · +' ~ ('%.1f' | format(need_kwh)) ~ ' kWh → ' ~ goal ~ '%) at ' ~ pwr_txt ~ ' kW · finish ' ~ done_at ~ ' (' ~ hrs ~ 'h ' ~ mins ~ 'm)' -%}
+                {%- else -%}
+                  {%- set chg_line = '⚡ ' ~ ('%.1f' | format(soc)) ~ ' % (' ~ ('%.1f' | format(chg_e)) ~ ' / ' ~ ('%.1f' | format(cap)) ~ ' kWh · 0.0 kWh → ' ~ goal ~ '%) at ' ~ pwr_txt ~ ' kW · target reached' -%}
+                {%- endif -%}
+              {%- endif -%}
+              {{ (parts + goal_parts) | join(' · ') }}{% if chg_line %}
+              {{ chg_line }}{% endif %}
             grid_options:
               columns: full
               rows: auto
@@ -199,33 +222,73 @@ views:
                   {% set live_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
                   {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
                   {% set default_kw = raw_default if raw_default > 0.5 else 8.8 %}
-                  {% set power_kw = live_kw if live_kw > 0.5 else default_kw %}
-                  {% set total_min = ((net_demand / power_kw) * 60) | round(0) | int %}
+                  {% set est_raw = states('sensor.mg_charging_estimated_minutes') %}
+                  {% set est_settled = state_attr('sensor.mg_charging_estimated_minutes', 'settled') | default(false) %}
+                  {% set est_settling = state_attr('sensor.mg_charging_estimated_minutes', 'settling') | default(false) %}
+                  {% set eff_kw = state_attr('sensor.mg_charging_estimated_minutes', 'effective_kw') | float(default_kw) %}
+                  {% set total_min = (est_raw | int) if is_number(est_raw) else (((net_demand / default_kw) * 60) | round(0) | int) %}
                   {% set hrs = total_min // 60 %}
                   {% set mins = total_min % 60 %}
                   {% set done_at = (now() + timedelta(minutes=total_min)).strftime('%H:%M') %}
+                  {% set pwr_mode_lbl = 'Settling (<90s)' if est_settling else ('Live / Curve' if (est_settled and live_kw > 0.5 and (eff_kw - live_kw) | abs > 0.2) else ('Live' if (est_settled and live_kw > 0.5) else 'Avg. last charge')) %}
+                  {% set disp_kw = eff_kw if (is_number(est_raw) and net_demand > 0) else (live_kw if (est_settled and live_kw > 0.5) else default_kw) %}
                   {% set live_ts = as_timestamp(states('sensor.YOUR_MG_PREFIX_last_update_time'), 0) %}
                   {% set next_ts = as_timestamp(states('sensor.YOUR_MG_PREFIX_next_update_time'), 0) %}
                   {% set cache_ts = as_timestamp(states('sensor.mg_charging_cache_status'), 0) %}
-                  {% set live_str = (live_ts | timestamp_custom('%H:%M', true)) if live_ts > 0 else 'Unknown' %}
-                  {% set next_str = (next_ts | timestamp_custom('%H:%M', true)) if next_ts > 0 else none %}
-                  {% set cache_time_str = (cache_ts | timestamp_custom('%H:%M', true)) if cache_ts > 0 else none %}
+                  {% set today_ymd = now().strftime('%Y-%m-%d') %}
+                  {% set tomorrow_ymd = (now() + timedelta(days=1)).strftime('%Y-%m-%d') %}
+                  {% set live_str = (live_ts | timestamp_custom('%d.%m. %H:%M', true) if (live_ts | timestamp_custom('%Y-%m-%d', true)) != today_ymd else (live_ts | timestamp_custom('%H:%M', true))) if live_ts > 0 else 'Unknown' %}
+                  {% set next_ymd = (next_ts | timestamp_custom('%Y-%m-%d', true)) if next_ts > 0 else '' %}
+                  {% set next_str = (('tomorrow ' ~ (next_ts | timestamp_custom('%H:%M', true))) if next_ymd == tomorrow_ymd else ((next_ts | timestamp_custom('%d.%m. %H:%M', true)) if next_ymd != today_ymd else (next_ts | timestamp_custom('%H:%M', true)))) if next_ts > 0 else none %}
+                  {% set cache_time_str = (cache_ts | timestamp_custom('%d.%m. %H:%M', true) if (cache_ts | timestamp_custom('%Y-%m-%d', true)) != today_ymd else (cache_ts | timestamp_custom('%H:%M', true))) if cache_ts > 0 else none %}
                   {% set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') %}
                   {% set c_res = state_attr('sensor.mg_charging_cache_status', 'result') %}
                   {% set c_soc = state_attr('sensor.mg_charging_cache_status', 'cache_soc') %}
                   {% set c_car_ts = as_timestamp(state_attr('sensor.mg_charging_cache_status', 'cache_status_time'), 0) %}
-                  {% set c_car_str = (c_car_ts | timestamp_custom('%H:%M', true)) if c_car_ts > 0 else none -%}
+                  {% set c_car_str = (c_car_ts | timestamp_custom('%d.%m. %H:%M', true) if (c_car_ts | timestamp_custom('%Y-%m-%d', true)) != today_ymd else (c_car_ts | timestamp_custom('%H:%M', true))) if c_car_ts > 0 else none %}
+                  {% set c_err = state_attr('sensor.mg_charging_cache_status', 'error_reason') or state_attr('sensor.mg_charging_cache_status', 'last_error') %}
+                  {% set c_ok_ts = as_timestamp(state_attr('sensor.mg_charging_cache_status', 'last_success_at'), 0) %}
+                  {% set c_ok_str = (c_ok_ts | timestamp_custom('%d.%m. %H:%M', true) if (c_ok_ts | timestamp_custom('%Y-%m-%d', true)) != today_ymd else (c_ok_ts | timestamp_custom('%H:%M', true))) if c_ok_ts > 0 else none %}
+                  {% set c_err_24h = state_attr('sensor.mg_charging_cache_status', 'errors_24h') | int(0) %}
+                  {% set c_chk_24h = state_attr('sensor.mg_charging_cache_status', 'checks_24h') | int(0) %}
+                  {% set c_err_consec = state_attr('sensor.mg_charging_cache_status', 'consecutive_errors') | int(0) %}
+                  {% set c_err_tot = state_attr('sensor.mg_charging_cache_status', 'error_count') | int(0) %}
+                  {% set c_chk_tot = state_attr('sensor.mg_charging_cache_status', 'total_checks') | int(0) %}
+                  {% set c_err_ts = as_timestamp(state_attr('sensor.mg_charging_cache_status', 'last_error_at'), 0) %}
+                  {% set c_err_at_str = (c_err_ts | timestamp_custom('%d.%m. %H:%M', true) if (c_err_ts | timestamp_custom('%Y-%m-%d', true)) != today_ymd else (c_err_ts | timestamp_custom('%H:%M', true))) if c_err_ts > 0 else none %}
+                  {% set s_grd = states('input_number.mg_charging_session_grid_kwh') | float(0) %}
+                  {% set s_sol = states('input_number.mg_charging_session_solar_kwh') | float(0) %}
+                  {% set s_tot = s_grd + s_sol %}
+                  {% set s_cost = states('input_number.mg_charging_session_cost') | float(0) %}
+                  {% set t_cost = states('input_number.mg_charging_today_cost') | float(0) %}
+                  {% set act_price = states('sensor.mg_charging_active_grid_price') | float(0.30) %}
+                  {% set live_sol = states('sensor.mg_charging_live_solar_share') | float(0) %}
+                  {% set bms_ent = 'sensor.mg_charging_last_full_charge' if states.sensor.mg_charging_last_full_charge is not none else 'sensor.mg_charging_last_full_100_charge' %}
+                  {% set bms_st = state_attr(bms_ent, 'last_100_status') | default('none') %}
+                  {% set bms_held = state_attr(bms_ent, 'last_100_minutes') | int(0) %}
+                  {% set bms_req = state_attr(bms_ent, 'last_100_required') | int(states('input_number.mg_charging_bms_balance_min') | int(20)) %}
+                  {% set bms_reason = state_attr(bms_ent, 'balance_reason') %}
+                  {% set bms_bal_ts = as_timestamp(state_attr(bms_ent, 'last_balanced_at'), 0) %}
+                  {% set bms_bal_min = state_attr(bms_ent, 'last_balanced_minutes') | int(0) %}
+                  {% set bms_100_ts = as_timestamp(state_attr(bms_ent, 'last_100_at'), 0) %}
+                  {% set bms_bal_str = (bms_bal_ts | timestamp_custom('%d.%m.%Y %H:%M', true)) if bms_bal_ts > 0 else none %}
+                  {% set bms_100_str = (bms_100_ts | timestamp_custom('%d.%m %H:%M', true)) if bms_100_ts > 0 else none %}
+                  {% set bms_age_days = ((as_timestamp(now()) - bms_bal_ts) / 86400) | int if bms_bal_ts > 0 else none -%}
                   **Current SoC:** {{ soc | round(1) }} % ({{ remaining_kwh | round(1) }} / {{ cap | round(1) }} kWh)
                   **Active Target:** **{{ goal | round(0) | int }} %** {{ '(100% override active)' if full else ('(Charge limit armed)' if armed else '(Target SoC)') }}
                   **Energy Needed:** **{{ net_demand | round(1) }} kWh** net *(approx. {{ wall_demand | round(1) }} kWh from wall)*
                   {%- if net_demand > 0 %}
-                  **Time to {{ goal | round(0) | int }} %:** **{{ hrs }}h {{ mins }}m** *(at {{ power_kw | round(1) }} kW {{ 'Live' if live_kw > 0.5 else 'Avg. last charge' }})*
+                  **Time to {{ goal | round(0) | int }} %:** **{{ hrs }}h {{ mins }}m** *(at {{ disp_kw | round(1) }} kW {{ pwr_mode_lbl }})*
                   **Estimated Finish:** approx. **{{ done_at }}**
                   {%- else %}
                   **Status:** Target SoC of {{ goal | round(0) | int }} % is already reached.
                   {%- endif %}
                   **Live Data:** {{ live_str }}{% if next_str %} *(next poll: {{ next_str }})*{% endif %}
-                  **Cache Check:** {% if is_chg %}Paused *(live polling active)*{% elif cache_time_str %}{{ c_res or 'Checked' }} at {{ cache_time_str }}{% if c_car_str %} *(car copy {{ c_car_str }}{% if c_soc is not none %}, {{ c_soc | round(0) | int }}%{% endif %})*{% endif %}{% else %}Waiting for first 10-min check{% endif %}
+                  **Cache Check:** {% if is_chg %}Paused *(live polling active)*{% elif cache_time_str %}{% if c_res == 'Error' %}Error at {{ cache_time_str }}{% if c_err %} — `{{ c_err | replace('`', "'") }}`{% endif %}
+                  ↳ *Errors: {{ c_err_consec }}x in a row · {{ c_err_24h }}{% if c_chk_24h > 0 %}/{{ c_chk_24h }}{% endif %} (24h){% if c_err_tot > 0 %} · {{ c_err_tot }}/{{ c_chk_tot }} total{% endif %} · Last OK: {{ c_ok_str if c_ok_str else 'none yet' }}{% if c_ok_str and c_car_str %} (car copy {{ c_car_str }}{% if c_soc is not none %}, {{ c_soc | round(0) | int }}%{% endif %}){% endif %}*{% else %}{{ c_res or 'Checked' }} at {{ cache_time_str }}{% if c_car_str %} *(car copy {{ c_car_str }}{% if c_soc is not none %}, {{ c_soc | round(0) | int }}%{% endif %})*{% endif %}{% if c_err_24h > 0 %}
+                  ↳ *{{ c_err_24h }}{% if c_chk_24h > 0 %}/{{ c_chk_24h }}{% endif %} errors in 24h (last at {{ c_err_at_str }}{% if c_err %}: {{ c_err | replace('*', '') }}{% endif %})*{% endif %}{% endif %}{% else %}Waiting for first 10-min check{% endif %}{% if is_chg or s_tot > 0.05 or t_cost > 0 %}
+                  **Session Cost:** **{{ '%.2f' | format(s_cost) }} €** *({{ '%.1f' | format(s_tot) }} kWh{% if s_sol > 0.05 %} · {{ '%.1f' | format(s_grd) }} Grid / {{ '%.1f' | format(s_sol) }} ☀️{% endif %}{% if t_cost > s_cost %} · Today {{ '%.2f' | format(t_cost) }} €{% endif %}{% if is_chg %} · {{ '%.2f' | format(act_price) }} €/kWh, {{ live_sol | round(0) | int }}% ☀️{% endif %})*{% endif %}
+                  **100% BMS Balance:** {% if bms_st == 'balancing' %}⏳ Balancing at 100% ({{ bms_held }}/{{ bms_req }} min){% elif bms_st == 'insufficient' %}⚠️ {{ bms_100_str }} interrupted ({{ bms_held }}/{{ bms_req }} min){% if bms_bal_str %} · Last BMS OK: {{ bms_bal_str }} *({{ 'today' if bms_age_days == 0 else (bms_age_days ~ 'd ago') }})*{% endif %}{% elif bms_bal_str %}✅ {{ bms_bal_str }} *({{ 'today' if bms_age_days == 0 else (bms_age_days ~ 'd ago') }} · {{ 'car auto-finished' if bms_reason == 'auto_finish' else (bms_bal_min ~ ' min at 100%') }})*{% else %}*No 100% charge recorded yet*{% endif %}
           - type: heading
             heading: 📜 Charging Log
             badges:
@@ -429,7 +492,23 @@ views:
               {%- else -%}
                 {%- set pre_str = '' -%}
               {%- endif -%}
-              | {{ item.d }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }} |
+              {%- set c_net = item.charged_kwh | default(0) | float(0) -%}
+              {%- set c_grd = item.grid_kwh | default(0) | float(0) -%}
+              {%- set c_sol = item.solar_kwh | default(0) | float(0) -%}
+              {%- set c_wall = c_grd + c_sol -%}
+              {%- set c_kwh = c_wall if c_wall > 0.05 else c_net -%}
+              {%- set c_cost = item.cost | default(0) | float(0) -%}
+              {%- set c_soc = item.charge_soc | default(0) | int(0) -%}
+              {%- set c_parts = [] -%}
+              {%- if c_soc > 0 -%}
+                {%- set c_parts = c_parts + [c_soc ~ '%'] -%}
+              {%- endif -%}
+              {%- if c_kwh > 0.05 -%}
+                {%- set c_parts = c_parts + [('%.1f' | format(c_kwh)) ~ ' kWh'] -%}
+              {%- endif -%}
+              {%- set chg_str = (' · ⚡ ' ~ (c_parts | join(' ')) ~ ((' (' ~ ('%.2f' | format(c_cost)) ~ ' €)') if (c_cost > 0 or c_wall > 0.05) else '')) if ((c_parts | length) > 0 or c_cost > 0) else '' -%}
+              {%- set bms_str = ' · ✅ BMS' if (item.bms | default(false, true) | bool(false)) else '' -%}
+              | {{ item.d }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }}{{ chg_str }}{{ bms_str }} |
               {% endfor %}
               {% else %}
               *No daily consumption recorded yet (updates daily at 23:58).*
@@ -482,11 +561,25 @@ views:
               {%- else -%}
                 {%- set pre_str = '' -%}
               {%- endif -%}
-              | {{ item.m }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }} |
+              {%- set m_cost = item.cost | default(0) | float(0) -%}
+              {%- set m_sol = item.solar_kwh | default(0) | float(0) -%}
+              {%- set m_grd = item.grid_kwh | default(0) | float(0) -%}
+              {%- set m_chg = m_sol + m_grd -%}
+              {%- set chg_m_str = (' · ⚡ ' ~ ('%.1f' | format(m_chg)) ~ ' kWh') if m_chg > 0.1 else '' -%}
+              {%- set cost_str = (' · 💶 ' ~ ('%.2f' | format(m_cost)) ~ ' €' ~ ((' (' ~ ((m_sol / m_chg * 100) | round(0) | int) ~ '% ☀️)') if (m_chg > 0.1 and m_sol > 0.05) else '')) if (m_cost > 0 or m_chg > 0.1) else '' -%}
+              {%- set m_bms = item.bms_count | default(0) | int(0) -%}
+              {%- set bms_str = (' · ✅ ' ~ m_bms ~ '× BMS') if m_bms > 0 else '' -%}
+              | {{ item.m }} | {{ item.km }} | {{ item.temp }} °C | `{{ bar_str }}` {{ val_str }}{{ pre_str }}{{ chg_m_str }}{{ cost_str }}{{ bms_str }} |
               {% endfor %}
               {% else %}
               *No monthly consumption recorded yet.*
               {% endif %}
+          - type: button
+            name: Detailed Analytics (Quarter / Season / Year)
+            icon: mdi:chart-areaspline
+            tap_action:
+              action: navigate
+              navigation_path: analytics
           - type: heading
             heading: 📜 Charging Log
             badges:
@@ -555,6 +648,10 @@ views:
                   {%- set poll_min = ((next_ts - last_ts) / 60) | round(0) | int if (last_ts > 0 and next_ts > last_ts) else none -%}
                   {%- set cache_ts = as_timestamp(states('sensor.mg_charging_cache_status'), 0) -%}
                   {%- set cache_age_min = ((as_timestamp(now()) - cache_ts) / 60) | round(0) | int if cache_ts > 0 else none -%}
+                  {%- set cache_res = state_attr('sensor.mg_charging_cache_status', 'result') -%}
+                  {%- set cache_err = state_attr('sensor.mg_charging_cache_status', 'error_reason') or state_attr('sensor.mg_charging_cache_status', 'last_error') -%}
+                  {%- set cache_err_consec = state_attr('sensor.mg_charging_cache_status', 'consecutive_errors') | int(0) -%}
+                  {%- set cache_err_24h = state_attr('sensor.mg_charging_cache_status', 'errors_24h') | int(0) -%}
                   {%- set push_st = states('sensor.YOUR_MG_PREFIX_push_status') -%}
                   {%- set quiet_on = is_state('switch.YOUR_MG_PREFIX_quiet_charging', 'on') -%}
                   {%- set holiday_on = is_state('switch.YOUR_MG_PREFIX_holiday_mode', 'on') -%}
@@ -572,13 +669,15 @@ views:
                   {%- endif -%}
                   {%- if not is_chg and not is_drv and not holiday_on and (poll_min is none or poll_min > 60) and (cache_age_min is none or cache_age_min > 25) -%}
                     {%- set ns.warns = ns.warns + ['Idle interval is ' ~ ((poll_min ~ ' min') if poll_min is not none else 'long') ~ ' and 10m cache check has not run recently — reload Automations / Template Entities.'] -%}
+                  {%- elif not is_chg and not holiday_on and cache_res == 'Error' and cache_age_min is not none and cache_age_min <= 25 -%}
+                    {%- set ns.warns = ns.warns + ['10m cache check failed (' ~ cache_err_consec ~ 'x in a row, ' ~ cache_err_24h ~ 'x/24h): ' ~ (cache_err or 'unknown error') ~ '.'] -%}
                   {%- endif -%}
                   {%- if push_st not in ['unknown', 'unavailable', 'none', ''] and push_st != 'push' -%}
                     {%- set ns.warns = ns.warns + ['SAIC Push status is "' ~ push_st ~ '" (fallback message polling active).'] -%}
                   {%- endif -%}
                   {%- if is_chg and poll_min is not none and poll_min <= 5 -%}
                     {%- set ns.infos = ns.infos + [poll_min ~ 'm charging poll'] -%}
-                  {%- elif not is_chg and cache_age_min is not none and cache_age_min <= 25 -%}
+                  {%- elif not is_chg and cache_res != 'Error' and cache_age_min is not none and cache_age_min <= 25 -%}
                     {%- set ns.infos = ns.infos + ['10m cache check active'] -%}
                   {%- endif -%}
                   {%- if push_st == 'push' -%}
@@ -599,6 +698,30 @@ views:
                     name: Fallback Weather Entity
                   - entity: input_text.mg_charging_notify_service
                     name: Notify Service
+              - type: markdown
+                content: >-
+                  <small><b>💶 Live Price & Solar Check:</b><br>
+                  🔌 Grid {{ '%.2f' | format(states('sensor.mg_charging_active_grid_price') | float(0.30)) }} €/kWh ·
+                  ☀️ Solar {{ '%.2f' | format(states('input_number.mg_charging_solar_price') | float(0)) }} €/kWh ·
+                  Live PV Share: <b>{{ states('sensor.mg_charging_live_solar_share') | float(0) | round(0) | int }} %</b></small>
+              - type: entities
+                entities:
+                  - entity: input_number.mg_charging_grid_price
+                    name: Grid Price (€/kWh)
+                  - entity: input_number.mg_charging_solar_price
+                    name: Solar Price / Feed-in (€/kWh)
+                  - entity: input_select.mg_charging_cost_source
+                    name: Cost & Solar Source
+                  - entity: input_number.mg_charging_manual_solar_share
+                    name: Manual Solar Share (%)
+                  - entity: input_text.mg_charging_solar_sensor
+                    name: Solar % or Grid Power Sensor
+                  - entity: input_text.mg_charging_grid_price_sensor
+                    name: Dynamic Grid Price Sensor
+                  - entity: input_text.mg_charging_wallbox_energy_sensor
+                    name: Wallbox Energy Sensor (kWh)
+                  - entity: input_number.mg_charging_bms_balance_min
+                    name: BMS Balance Time at 100% (min)
               - type: horizontal-stack
                 cards:
                   - type: tile
@@ -628,3 +751,969 @@ views:
                     tap_action:
                       action: perform-action
                       perform_action: script.mg_charging_restore_selected_settings
+
+  - type: sections
+    title: Analytics
+    path: analytics
+    icon: mdi:chart-areaspline
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: 📈 Long-Term Consumption & Monthly Overlay
+            badges:
+              - type: entity
+                entity: sensor.mg_charging_pool_1
+                name: Archived Days
+          - type: custom:apexcharts-card
+            header:
+              show: true
+              title: Quarter Overview (90d) — Daily vs. Monthly Avg & Temp
+              show_states: false
+            graph_span: 90d
+            apex_config:
+              chart:
+                height: 280
+              grid:
+                padding:
+                  top: -8
+                  right: 12
+                  bottom: 24
+              xaxis:
+                tooltip:
+                  enabled: false
+              tooltip:
+                fixed:
+                  enabled: true
+                  position: bottomLeft
+                  offsetX: 8
+                  offsetY: 16
+                custom: >-
+                  EVAL:({ series, dataPointIndex, w }) => {
+                    const ts = w.globals.seriesX.find(s => s && s[dataPointIndex] !== undefined)?.[dataPointIndex];
+                    const t = ts ? new Date(ts).toLocaleDateString([], { day: '2-digit', month: '2-digit' }) : '';
+                    const c = w.globals.colors;
+                    const fmt = (i, unit) => {
+                      const v = series[i]?.[dataPointIndex];
+                      return (v !== null && v !== undefined) ? `<span style="color:${c[i]}">●</span> <b>${v}${unit}</b>` : '';
+                    };
+                    const parts = [t, fmt(0, ' kWh/100'), fmt(1, ' Ø/Mo'), fmt(2, ' °C')].filter(Boolean);
+                    return `<div style="padding:3px 8px;font-size:12px;display:flex;gap:8px;align-items:center">${parts.join(' · ')}</div>`;
+                  }
+              plotOptions:
+                bar:
+                  columnWidth: "70%"
+            yaxis:
+              - id: consumption
+                min: 0
+                decimals: 1
+                apex_config:
+                  title:
+                    text: kWh/100km
+              - id: temp
+                opposite: true
+                decimals: 1
+                apex_config:
+                  title:
+                    text: °C
+            series:
+              - entity: input_number.mg_charging_last_day_kwh_per_100km
+                name: Daily (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: column
+                float_precision: 1
+                color: "#9ca3af"
+                opacity: 0.65
+                extend_to: false
+                data_generator: |
+                  const rows = [1, 2].flatMap((n) => {
+                    const e = hass.states[`sensor.mg_charging_pool_${n}`];
+                    return (e && e.attributes && Array.isArray(e.attributes.rows)) ? e.attributes.rows : [];
+                  });
+                  return rows
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map((r) => {
+                      if (r[3] === null || r[3] === undefined) return null;
+                      const d = r[0];
+                      const ts = new Date(Math.floor(d / 10000), Math.floor((d % 10000) / 100) - 1, d % 100, 12, 0, 0).getTime();
+                      return [ts, Number(r[3])];
+                    })
+                    .filter(Boolean);
+              - entity: sensor.mg_charging_12m_history
+                name: Monthly Avg (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: line
+                stroke_width: 3
+                float_precision: 1
+                color: "#38bdf8"
+                extend_to: false
+                data_generator: |
+                  const rows = [1, 2].flatMap((n) => {
+                    const e = hass.states[`sensor.mg_charging_pool_${n}`];
+                    return (e && e.attributes && Array.isArray(e.attributes.rows)) ? e.attributes.rows : [];
+                  });
+                  const byM = {};
+                  rows.forEach((r) => {
+                    if (r[1] >= 1) {
+                      const m = Math.floor(r[0] / 100);
+                      if (!byM[m]) byM[m] = { km: 0, kwh: 0 };
+                      byM[m].km += Number(r[1]);
+                      byM[m].kwh += Number(r[2] || 0);
+                    }
+                  });
+                  return rows
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map((r) => {
+                      const info = byM[Math.floor(r[0] / 100)];
+                      if (!info || info.km < 1) return null;
+                      const d = r[0];
+                      const ts = new Date(Math.floor(d / 10000), Math.floor((d % 10000) / 100) - 1, d % 100, 12, 0, 0).getTime();
+                      return [ts, Number(((info.kwh / info.km) * 100).toFixed(1))];
+                    })
+                    .filter(Boolean);
+              - entity: sensor.mg_charging_outdoor_temp
+                name: Avg. Temp (°C)
+                unit: "°C"
+                yaxis_id: temp
+                type: line
+                stroke_width: 2.5
+                float_precision: 1
+                color: "#facc15"
+                extend_to: false
+                data_generator: |
+                  const rows = [1, 2].flatMap((n) => {
+                    const e = hass.states[`sensor.mg_charging_pool_${n}`];
+                    return (e && e.attributes && Array.isArray(e.attributes.rows)) ? e.attributes.rows : [];
+                  });
+                  return rows
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map((r) => {
+                      if (r[7] === null || r[7] === undefined) return null;
+                      const d = r[0];
+                      const ts = new Date(Math.floor(d / 10000), Math.floor((d % 10000) / 100) - 1, d % 100, 12, 0, 0).getTime();
+                      return [ts, Number(r[7])];
+                    })
+                    .filter(Boolean);
+          - type: custom:apexcharts-card
+            header:
+              show: true
+              title: Year-over-Year Comparison (Jan–Dec vs. Last Year)
+              show_states: false
+            graph_span: 365d
+            span:
+              start: year
+            apex_config:
+              chart:
+                height: 280
+              grid:
+                padding:
+                  top: -8
+                  right: 12
+                  bottom: 24
+              xaxis:
+                tooltip:
+                  enabled: false
+              tooltip:
+                fixed:
+                  enabled: true
+                  position: bottomLeft
+                  offsetX: 8
+                  offsetY: 16
+                custom: >-
+                  EVAL:({ series, dataPointIndex, w }) => {
+                    const ts = w.globals.seriesX.find(s => s && s[dataPointIndex] !== undefined)?.[dataPointIndex];
+                    const t = ts ? new Date(ts).toLocaleDateString([], { month: 'short' }) : '';
+                    const c = w.globals.colors;
+                    const fmt = (i, unit) => {
+                      const v = series[i]?.[dataPointIndex];
+                      return (v !== null && v !== undefined) ? `<span style="color:${c[i]}">●</span> <b>${v}${unit}</b>` : '';
+                    };
+                    const parts = [t, fmt(0, ' kWh/100'), fmt(1, ' Last Yr'), fmt(2, ' °C')].filter(Boolean);
+                    return `<div style="padding:3px 8px;font-size:12px;display:flex;gap:8px;align-items:center">${parts.join(' · ')}</div>`;
+                  }
+              plotOptions:
+                bar:
+                  columnWidth: "55%"
+            yaxis:
+              - id: consumption
+                min: 0
+                decimals: 1
+                apex_config:
+                  title:
+                    text: kWh/100km
+              - id: temp
+                opposite: true
+                decimals: 1
+                apex_config:
+                  title:
+                    text: °C
+            series:
+              - entity: sensor.mg_charging_12m_history
+                name: This Year (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: column
+                float_precision: 1
+                color: "#38bdf8"
+                opacity: 0.85
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_monthly_archive'];
+                  const rows = (hEnt && hEnt.attributes && Array.isArray(hEnt.attributes.rows)) ? hEnt.attributes.rows : [];
+                  const curY = new Date().getFullYear();
+                  if (rows.length > 0) {
+                    return rows
+                      .filter((r) => Math.floor(r[0] / 100) === curY && r[3] !== null && r[3] !== undefined)
+                      .sort((a, b) => a[0] - b[0])
+                      .map((r) => [new Date(curY, (r[0] % 100) - 1, 15, 12, 0, 0).getTime(), Number(r[3])]);
+                  }
+                  const fEnt = hass.states['sensor.mg_charging_12m_history'];
+                  const hist = (fEnt && fEnt.attributes && fEnt.attributes.history) ? fEnt.attributes.history : [];
+                  return hist
+                    .filter((item) => item.m && Number(String(item.m).slice(0, 4)) === curY && item.kwh100 !== null && item.kwh100 !== undefined)
+                    .sort((a, b) => a.m.localeCompare(b.m))
+                    .map((item) => [new Date(curY, Number(String(item.m).slice(5, 7)) - 1, 15, 12, 0, 0).getTime(), Number(item.kwh100)]);
+              - entity: sensor.mg_charging_12m_history
+                name: Last Year (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: line
+                stroke_width: 3
+                float_precision: 1
+                color: "#fb923c"
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_monthly_archive'];
+                  const rows = (hEnt && hEnt.attributes && Array.isArray(hEnt.attributes.rows)) ? hEnt.attributes.rows : [];
+                  const curY = new Date().getFullYear();
+                  const prevY = curY - 1;
+                  if (rows.length > 0) {
+                    return rows
+                      .filter((r) => Math.floor(r[0] / 100) === prevY && r[3] !== null && r[3] !== undefined)
+                      .sort((a, b) => a[0] - b[0])
+                      .map((r) => [new Date(curY, (r[0] % 100) - 1, 15, 12, 0, 0).getTime(), Number(r[3])]);
+                  }
+                  const fEnt = hass.states['sensor.mg_charging_12m_history'];
+                  const hist = (fEnt && fEnt.attributes && fEnt.attributes.history) ? fEnt.attributes.history : [];
+                  return hist
+                    .filter((item) => item.m && Number(String(item.m).slice(0, 4)) === prevY && item.kwh100 !== null && item.kwh100 !== undefined)
+                    .sort((a, b) => a.m.localeCompare(b.m))
+                    .map((item) => [new Date(curY, Number(String(item.m).slice(5, 7)) - 1, 15, 12, 0, 0).getTime(), Number(item.kwh100)]);
+              - entity: sensor.mg_charging_outdoor_temp
+                name: This Year Temp (°C)
+                unit: "°C"
+                yaxis_id: temp
+                type: line
+                stroke_width: 2
+                float_precision: 1
+                color: "#facc15"
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_monthly_archive'];
+                  const rows = (hEnt && hEnt.attributes && Array.isArray(hEnt.attributes.rows)) ? hEnt.attributes.rows : [];
+                  const curY = new Date().getFullYear();
+                  if (rows.length > 0) {
+                    return rows
+                      .filter((r) => Math.floor(r[0] / 100) === curY && r[7] !== null && r[7] !== undefined)
+                      .sort((a, b) => a[0] - b[0])
+                      .map((r) => [new Date(curY, (r[0] % 100) - 1, 15, 12, 0, 0).getTime(), Number(r[7])]);
+                  }
+                  const fEnt = hass.states['sensor.mg_charging_12m_history'];
+                  const hist = (fEnt && fEnt.attributes && fEnt.attributes.history) ? fEnt.attributes.history : [];
+                  return hist
+                    .filter((item) => item.m && Number(String(item.m).slice(0, 4)) === curY && item.temp !== null && item.temp !== undefined)
+                    .sort((a, b) => a.m.localeCompare(b.m))
+                    .map((item) => [new Date(curY, Number(String(item.m).slice(5, 7)) - 1, 15, 12, 0, 0).getTime(), Number(item.temp)]);
+          - type: custom:apexcharts-card
+            header:
+              show: true
+              title: Year Overview (365d) — Daily vs. Monthly Avg & Temp
+              show_states: false
+            graph_span: 365d
+            apex_config:
+              chart:
+                height: 280
+              grid:
+                padding:
+                  top: -8
+                  right: 12
+                  bottom: 24
+              xaxis:
+                tooltip:
+                  enabled: false
+              tooltip:
+                fixed:
+                  enabled: true
+                  position: bottomLeft
+                  offsetX: 8
+                  offsetY: 16
+                custom: >-
+                  EVAL:({ series, dataPointIndex, w }) => {
+                    const ts = w.globals.seriesX.find(s => s && s[dataPointIndex] !== undefined)?.[dataPointIndex];
+                    const t = ts ? new Date(ts).toLocaleDateString([], { day: '2-digit', month: '2-digit', year: '2-digit' }) : '';
+                    const c = w.globals.colors;
+                    const fmt = (i, unit) => {
+                      const v = series[i]?.[dataPointIndex];
+                      return (v !== null && v !== undefined) ? `<span style="color:${c[i]}">●</span> <b>${v}${unit}</b>` : '';
+                    };
+                    const parts = [t, fmt(0, ' kWh/100'), fmt(1, ' Ø/Mo'), fmt(2, ' °C')].filter(Boolean);
+                    return `<div style="padding:3px 8px;font-size:12px;display:flex;gap:8px;align-items:center">${parts.join(' · ')}</div>`;
+                  }
+              plotOptions:
+                bar:
+                  columnWidth: "85%"
+            yaxis:
+              - id: consumption
+                min: 0
+                decimals: 1
+                apex_config:
+                  title:
+                    text: kWh/100km
+              - id: temp
+                opposite: true
+                decimals: 1
+                apex_config:
+                  title:
+                    text: °C
+            series:
+              - entity: input_number.mg_charging_last_day_kwh_per_100km
+                name: Daily (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: column
+                float_precision: 1
+                color: "#9ca3af"
+                opacity: 0.55
+                extend_to: false
+                data_generator: |
+                  const rows = [1, 2].flatMap((n) => {
+                    const e = hass.states[`sensor.mg_charging_pool_${n}`];
+                    return (e && e.attributes && Array.isArray(e.attributes.rows)) ? e.attributes.rows : [];
+                  });
+                  return rows
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map((r) => {
+                      if (r[3] === null || r[3] === undefined) return null;
+                      const d = r[0];
+                      const ts = new Date(Math.floor(d / 10000), Math.floor((d % 10000) / 100) - 1, d % 100, 12, 0, 0).getTime();
+                      return [ts, Number(r[3])];
+                    })
+                    .filter(Boolean);
+              - entity: sensor.mg_charging_12m_history
+                name: Monthly Avg (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: line
+                stroke_width: 3
+                float_precision: 1
+                color: "#38bdf8"
+                extend_to: false
+                data_generator: |
+                  const rows = [1, 2].flatMap((n) => {
+                    const e = hass.states[`sensor.mg_charging_pool_${n}`];
+                    return (e && e.attributes && Array.isArray(e.attributes.rows)) ? e.attributes.rows : [];
+                  });
+                  const byM = {};
+                  rows.forEach((r) => {
+                    if (r[1] >= 1) {
+                      const m = Math.floor(r[0] / 100);
+                      if (!byM[m]) byM[m] = { km: 0, kwh: 0 };
+                      byM[m].km += Number(r[1]);
+                      byM[m].kwh += Number(r[2] || 0);
+                    }
+                  });
+                  return rows
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map((r) => {
+                      const info = byM[Math.floor(r[0] / 100)];
+                      if (!info || info.km < 1) return null;
+                      const d = r[0];
+                      const ts = new Date(Math.floor(d / 10000), Math.floor((d % 10000) / 100) - 1, d % 100, 12, 0, 0).getTime();
+                      return [ts, Number(((info.kwh / info.km) * 100).toFixed(1))];
+                    })
+                    .filter(Boolean);
+              - entity: sensor.mg_charging_outdoor_temp
+                name: Avg. Temp (°C)
+                unit: "°C"
+                yaxis_id: temp
+                type: line
+                stroke_width: 2
+                float_precision: 1
+                color: "#facc15"
+                extend_to: false
+                data_generator: |
+                  const rows = [1, 2].flatMap((n) => {
+                    const e = hass.states[`sensor.mg_charging_pool_${n}`];
+                    return (e && e.attributes && Array.isArray(e.attributes.rows)) ? e.attributes.rows : [];
+                  });
+                  return rows
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map((r) => {
+                      if (r[7] === null || r[7] === undefined) return null;
+                      const d = r[0];
+                      const ts = new Date(Math.floor(d / 10000), Math.floor((d % 10000) / 100) - 1, d % 100, 12, 0, 0).getTime();
+                      return [ts, Number(r[7])];
+                    })
+                    .filter(Boolean);
+          - type: custom:apexcharts-card
+            header:
+              show: true
+              title: Year-over-Year Comparison (Jan–Dec vs. Last Year)
+              show_states: false
+            graph_span: 365d
+            span:
+              start: year
+            apex_config:
+              chart:
+                height: 280
+              grid:
+                padding:
+                  top: -8
+                  right: 12
+                  bottom: 24
+              xaxis:
+                tooltip:
+                  enabled: false
+              tooltip:
+                fixed:
+                  enabled: true
+                  position: bottomLeft
+                  offsetX: 8
+                  offsetY: 16
+                custom: >-
+                  EVAL:({ series, dataPointIndex, w }) => {
+                    const ts = w.globals.seriesX.find(s => s && s[dataPointIndex] !== undefined)?.[dataPointIndex];
+                    const t = ts ? new Date(ts).toLocaleDateString([], { month: 'short' }) : '';
+                    const c = w.globals.colors;
+                    const fmt = (i, unit) => {
+                      const v = series[i]?.[dataPointIndex];
+                      return (v !== null && v !== undefined) ? `<span style="color:${c[i]}">●</span> <b>${v}${unit}</b>` : '';
+                    };
+                    const parts = [t, fmt(0, ' kWh/100'), fmt(1, ' Last Yr'), fmt(2, ' °C')].filter(Boolean);
+                    return `<div style="padding:3px 8px;font-size:12px;display:flex;gap:8px;align-items:center">${parts.join(' · ')}</div>`;
+                  }
+              plotOptions:
+                bar:
+                  columnWidth: "55%"
+            yaxis:
+              - id: consumption
+                min: 0
+                decimals: 1
+                apex_config:
+                  title:
+                    text: kWh/100km
+              - id: temp
+                opposite: true
+                decimals: 1
+                apex_config:
+                  title:
+                    text: °C
+            series:
+              - entity: sensor.mg_charging_12m_history
+                name: This Year (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: column
+                float_precision: 1
+                color: "#38bdf8"
+                opacity: 0.85
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_monthly_archive'];
+                  const rows = (hEnt && hEnt.attributes && Array.isArray(hEnt.attributes.rows)) ? hEnt.attributes.rows : [];
+                  const curY = new Date().getFullYear();
+                  if (rows.length > 0) {
+                    return rows
+                      .filter((r) => Math.floor(r[0] / 100) === curY && r[3] !== null && r[3] !== undefined)
+                      .sort((a, b) => a[0] - b[0])
+                      .map((r) => [new Date(curY, (r[0] % 100) - 1, 15, 12, 0, 0).getTime(), Number(r[3])]);
+                  }
+                  const fEnt = hass.states['sensor.mg_charging_12m_history'];
+                  const hist = (fEnt && fEnt.attributes && fEnt.attributes.history) ? fEnt.attributes.history : [];
+                  return hist
+                    .filter((item) => item.m && Number(String(item.m).slice(0, 4)) === curY && item.kwh100 !== null && item.kwh100 !== undefined)
+                    .sort((a, b) => a.m.localeCompare(b.m))
+                    .map((item) => [new Date(curY, Number(String(item.m).slice(5, 7)) - 1, 15, 12, 0, 0).getTime(), Number(item.kwh100)]);
+              - entity: sensor.mg_charging_12m_history
+                name: Last Year (kWh/100km)
+                unit: "kWh/100km"
+                yaxis_id: consumption
+                type: line
+                stroke_width: 3
+                float_precision: 1
+                color: "#fb923c"
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_monthly_archive'];
+                  const rows = (hEnt && hEnt.attributes && Array.isArray(hEnt.attributes.rows)) ? hEnt.attributes.rows : [];
+                  const curY = new Date().getFullYear();
+                  const prevY = curY - 1;
+                  if (rows.length > 0) {
+                    return rows
+                      .filter((r) => Math.floor(r[0] / 100) === prevY && r[3] !== null && r[3] !== undefined)
+                      .sort((a, b) => a[0] - b[0])
+                      .map((r) => [new Date(curY, (r[0] % 100) - 1, 15, 12, 0, 0).getTime(), Number(r[3])]);
+                  }
+                  const fEnt = hass.states['sensor.mg_charging_12m_history'];
+                  const hist = (fEnt && fEnt.attributes && fEnt.attributes.history) ? fEnt.attributes.history : [];
+                  return hist
+                    .filter((item) => item.m && Number(String(item.m).slice(0, 4)) === prevY && item.kwh100 !== null && item.kwh100 !== undefined)
+                    .sort((a, b) => a.m.localeCompare(b.m))
+                    .map((item) => [new Date(curY, Number(String(item.m).slice(5, 7)) - 1, 15, 12, 0, 0).getTime(), Number(item.kwh100)]);
+              - entity: sensor.mg_charging_outdoor_temp
+                name: This Year Temp (°C)
+                unit: "°C"
+                yaxis_id: temp
+                type: line
+                stroke_width: 2
+                float_precision: 1
+                color: "#facc15"
+                extend_to: false
+                data_generator: |
+                  const hEnt = hass.states['sensor.mg_charging_monthly_archive'];
+                  const rows = (hEnt && hEnt.attributes && Array.isArray(hEnt.attributes.rows)) ? hEnt.attributes.rows : [];
+                  const curY = new Date().getFullYear();
+                  if (rows.length > 0) {
+                    return rows
+                      .filter((r) => Math.floor(r[0] / 100) === curY && r[7] !== null && r[7] !== undefined)
+                      .sort((a, b) => a[0] - b[0])
+                      .map((r) => [new Date(curY, (r[0] % 100) - 1, 15, 12, 0, 0).getTime(), Number(r[7])]);
+                  }
+                  const fEnt = hass.states['sensor.mg_charging_12m_history'];
+                  const hist = (fEnt && fEnt.attributes && fEnt.attributes.history) ? fEnt.attributes.history : [];
+                  return hist
+                    .filter((item) => item.m && Number(String(item.m).slice(0, 4)) === curY && item.temp !== null && item.temp !== undefined)
+                    .sort((a, b) => a.m.localeCompare(b.m))
+                    .map((item) => [new Date(curY, Number(String(item.m).slice(5, 7)) - 1, 15, 12, 0, 0).getTime(), Number(item.temp)]);
+      - type: grid
+        cards:
+          - type: markdown
+            title: Period Breakdown (Rolling)
+            content: |
+              {% set pool = (state_attr('sensor.mg_charging_pool_1', 'rows') or state_attr('sensor.mg_charging_data_pool_1', 'rows') or [])
+                          + (state_attr('sensor.mg_charging_pool_2', 'rows') or state_attr('sensor.mg_charging_data_pool_2', 'rows') or []) %}
+              {% if pool | length > 0 %}
+              {% set periods = [
+                ('30d', (now() - timedelta(days=30)).strftime('%Y%m%d') | int),
+                ('Quarter (90d)', (now() - timedelta(days=90)).strftime('%Y%m%d') | int),
+                ('Year (365d)', (now() - timedelta(days=365)).strftime('%Y%m%d') | int),
+                ('All Pool', 0)
+              ] %}
+              | Period | km | Drive | Total | Preheat | Charged | Ø Temp |
+              | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+              {% for label, cutoff in periods %}
+              {%- set ns = namespace(km=0, kwh=0.0, dkwh=0.0, pre=0.0, chg=0.0, cst=0.0, bms=0, tsum=0.0, days=0) -%}
+              {%- for r in pool -%}
+                {%- if r[0] >= cutoff -%}
+                  {%- set km = r[1] | int(0) -%}
+                  {%- set kwh = r[2] | float(0) -%}
+                  {%- set pbat = (r[5] | float(0)) if r[5] is not none else ((r[4] | float(0)) if r[4] is not none else 0.0) -%}
+                  {%- set dkwh = (kwh - pbat) if (pbat > 0 and kwh > pbat) else kwh -%}
+                  {%- set r_wall = ((r[10] | float(0)) + (r[11] | float(0))) if (r | length) > 11 else 0.0 -%}
+                  {%- set r_net = (r[9] | float(0)) if (r | length) > 9 else 0.0 -%}
+                  {%- set ns.km = ns.km + km -%}
+                  {%- set ns.kwh = ns.kwh + kwh -%}
+                  {%- set ns.dkwh = ns.dkwh + dkwh -%}
+                  {%- set ns.pre = ns.pre + (r[4] | float(0) if r[4] is not none else 0.0) -%}
+                  {%- set ns.chg = ns.chg + (r_wall if r_wall > 0.05 else r_net) -%}
+                  {%- set ns.cst = ns.cst + ((r[12] | float(0)) if (r | length) > 12 else 0.0) -%}
+                  {%- set ns.bms = ns.bms + ((r[8] | int(0)) if (r | length) > 8 else 0) -%}
+                  {%- set ns.tsum = ns.tsum + (r[7] | float(0)) -%}
+                  {%- set ns.days = ns.days + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- if ns.days > 0 -%}
+              {%- set tot100 = ('%.1f' | format((ns.kwh / ns.km) * 100)) if ns.km >= 1 else '--' -%}
+              {%- set drv100 = ('%.1f' | format((ns.dkwh / ns.km) * 100)) if ns.km >= 1 else '--' -%}
+              {%- set tavg = ('%.1f' | format(ns.tsum / ns.days)) -%}
+              {%- set chg_cell = ('⚡ ' ~ ('%.0f' | format(ns.chg)) ~ ' kWh' ~ ((' (' ~ ('%.2f' | format(ns.cst)) ~ ' €)') if ns.cst > 0 else '') ~ ((' · ✅' ~ ns.bms) if ns.bms > 0 else '')) if (ns.chg > 0.1 or ns.cst > 0 or ns.bms > 0) else '--' -%}
+              | **{{ label }}** | {{ ns.km }} | 🚗 {{ drv100 }} | {{ tot100 }} | 🔥 {{ '%.1f' | format(ns.pre) }} | {{ chg_cell }} | {{ tavg }} °C |
+              {%- endif -%}
+              {% endfor %}
+              {% else %}
+              *No archived pool data yet (migrates automatically).*
+              {% endif %}
+          - type: markdown
+            title: Seasonal Overview
+            content: |
+              {% set pool = (state_attr('sensor.mg_charging_pool_1', 'rows') or [])
+                          + (state_attr('sensor.mg_charging_pool_2', 'rows') or []) %}
+              {% if pool | length > 0 %}
+              {% set seasons = [
+                ('❄️ Winter (Dec–Feb)', [12, 1, 2]),
+                ('🌱 Spring (Mar–May)', [3, 4, 5]),
+                ('☀️ Summer (Jun–Aug)', [6, 7, 8]),
+                ('🍂 Autumn (Sep–Nov)', [9, 10, 11])
+              ] %}
+              | Season | km | Drive | Total | Ø Temp |
+              | :--- | ---: | ---: | ---: | ---: |
+              {% for sname, months in seasons %}
+              {%- set ns = namespace(km=0, kwh=0.0, dkwh=0.0, tsum=0.0, days=0) -%}
+              {%- for r in pool -%}
+                {%- set mm = ((r[0] // 100) % 100) | int -%}
+                {%- if mm in months -%}
+                  {%- set km = r[1] | int(0) -%}
+                  {%- set kwh = r[2] | float(0) -%}
+                  {%- set pbat = (r[5] | float(0)) if r[5] is not none else ((r[4] | float(0)) if r[4] is not none else 0.0) -%}
+                  {%- set dkwh = (kwh - pbat) if (pbat > 0 and kwh > pbat) else kwh -%}
+                  {%- set ns.km = ns.km + km -%}
+                  {%- set ns.kwh = ns.kwh + kwh -%}
+                  {%- set ns.dkwh = ns.dkwh + dkwh -%}
+                  {%- set ns.tsum = ns.tsum + (r[7] | float(0)) -%}
+                  {%- set ns.days = ns.days + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- if ns.days > 0 -%}
+              {%- set tot100 = ('%.1f' | format((ns.kwh / ns.km) * 100)) if ns.km >= 1 else '--' -%}
+              {%- set drv100 = ('%.1f' | format((ns.dkwh / ns.km) * 100)) if ns.km >= 1 else '--' -%}
+              {%- set tavg = ('%.1f' | format(ns.tsum / ns.days)) -%}
+              | {{ sname }} | {{ ns.km }} | 🚗 {{ drv100 }} | {{ tot100 }} | {{ tavg }} °C |
+              {%- endif -%}
+              {% endfor %}
+              {% else %}
+              *No seasonal data yet.*
+              {% endif %}
+      - type: grid
+        cards:
+          - type: markdown
+            title: Consumption by Temperature
+            content: |
+              {% set pool = (state_attr('sensor.mg_charging_pool_1', 'rows') or [])
+                          + (state_attr('sensor.mg_charging_pool_2', 'rows') or []) %}
+              {% if pool | length > 0 %}
+              {% set brackets = [
+                ('< 0 °C', -99.0, 0.0),
+                ('0–5 °C', 0.0, 5.0),
+                ('5–10 °C', 5.0, 10.0),
+                ('10–15 °C', 10.0, 15.0),
+                ('15–20 °C', 15.0, 20.0),
+                ('≥ 20 °C', 20.0, 99.0)
+              ] %}
+              | Temp | Days | km | Drive | Total |
+              | :--- | ---: | ---: | ---: | ---: |
+              {% for blabel, tmin, tmax in brackets %}
+              {%- set ns = namespace(km=0, kwh=0.0, dkwh=0.0, days=0) -%}
+              {%- for r in pool -%}
+                {%- set tv = r[7] | float(0) -%}
+                {%- if r[1] | int(0) >= 1 and tv >= tmin and tv < tmax -%}
+                  {%- set km = r[1] | int(0) -%}
+                  {%- set kwh = r[2] | float(0) -%}
+                  {%- set pbat = (r[5] | float(0)) if r[5] is not none else ((r[4] | float(0)) if r[4] is not none else 0.0) -%}
+                  {%- set dkwh = (kwh - pbat) if (pbat > 0 and kwh > pbat) else kwh -%}
+                  {%- set ns.km = ns.km + km -%}
+                  {%- set ns.kwh = ns.kwh + kwh -%}
+                  {%- set ns.dkwh = ns.dkwh + dkwh -%}
+                  {%- set ns.days = ns.days + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- if ns.days > 0 -%}
+              | {{ blabel }} | {{ ns.days }} | {{ ns.km }} | 🚗 {{ '%.1f' | format((ns.dkwh / ns.km) * 100) }} | {{ '%.1f' | format((ns.kwh / ns.km) * 100) }} |
+              {%- endif -%}
+              {% endfor %}
+              {% else %}
+              *No temperature bracket data yet.*
+              {% endif %}
+          - type: markdown
+            title: Year-over-Year Comparison (Annual & Same-Month)
+            content: |
+              {% set arch = state_attr('sensor.mg_charging_monthly_archive', 'rows') or [] %}
+              {% if (arch | length) > 0 %}
+                {% set m_rows = arch %}
+              {% else %}
+                {% set fb = state_attr('sensor.mg_charging_12m_history', 'history') or [] %}
+                {% set ns_fb = namespace(rows=[]) %}
+                {% for item in fb %}
+                  {% set mi = (item.m | string).replace('-', '') | int(0) %}
+                  {% if mi > 0 %}
+                    {% set ns_fb.rows = ns_fb.rows + [[mi, item.km|int(0), item.kwh|float(0), item.kwh100, item.preheat, item.preheat_battery|default(none), item.preheat_grid|default(none), item.temp|float(0), item.grid_kwh|default(0), item.solar_kwh|default(0), item.cost|default(0)]] %}
+                  {% endif %}
+                {% endfor %}
+                {% set m_rows = ns_fb.rows %}
+              {% endif %}
+              {% if m_rows | length > 0 %}
+              {%- set ns_y = namespace(years=[]) -%}
+              {%- for r in m_rows -%}
+                {%- set y = (r[0] // 100) | int -%}
+                {%- if y > 0 and y not in ns_y.years -%}
+                  {%- set ns_y.years = ns_y.years + [y] -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set years_sorted = ns_y.years | sort(reverse=true) -%}
+              {%- set ns_yr = namespace(map={}) -%}
+              {%- for y in years_sorted -%}
+                {%- set ns = namespace(km=0, kwh=0.0, dkwh=0.0, tsum=0.0, cnt=0, cost=0.0, grd=0.0, sol=0.0) -%}
+                {%- for r in m_rows -%}
+                  {%- if ((r[0] // 100) | int) == y -%}
+                    {%- set km = r[1] | int(0) -%}
+                    {%- set kwh = r[2] | float(0) -%}
+                    {%- set bat_p = (r[5] | float(0)) if r[5] is not none else ((r[4] | float(0)) if r[4] is not none else 0.0) -%}
+                    {%- set dkwh = (kwh - bat_p) if (bat_p > 0 and kwh > bat_p) else kwh -%}
+                    {%- set ns.km = ns.km + km -%}
+                    {%- set ns.kwh = ns.kwh + kwh -%}
+                    {%- set ns.dkwh = ns.dkwh + dkwh -%}
+                    {%- set ns.tsum = ns.tsum + (r[7] | float(0)) -%}
+                    {%- set ns.cnt = ns.cnt + 1 -%}
+                    {%- set ns.grd = ns.grd + (r[8] | float(0) if (r | length) > 8 else 0.0) -%}
+                    {%- set ns.sol = ns.sol + (r[9] | float(0) if (r | length) > 9 else 0.0) -%}
+                    {%- set ns.cost = ns.cost + (r[10] | float(0) if (r | length) > 10 else 0.0) -%}
+                  {%- endif -%}
+                {%- endfor -%}
+                {%- set tot = ((ns.kwh / ns.km) * 100) if ns.km >= 1 else none -%}
+                {%- set drv = ((ns.dkwh / ns.km) * 100) if ns.km >= 1 else none -%}
+                {%- set tavg = (ns.tsum / ns.cnt) if ns.cnt >= 1 else none -%}
+                {%- set chg = ns.grd + ns.sol -%}
+                {%- set spct = ((ns.sol / chg) * 100) | round(0) | int if (chg > 0.1 and ns.sol > 0.05) else 0 -%}
+                {%- set ns_yr.map = dict(ns_yr.map, **{(y | string): {'km': ns.km, 'tot': tot, 'drv': drv, 'temp': tavg, 'cost': ns.cost, 'spct': spct}}) -%}
+              {%- endfor -%}
+              | Year | km | Drive | Total | Δ YoY | Cost | Ø Temp |
+              | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+              {% for y in years_sorted -%}
+              {%- set cur = ns_yr.map[y | string] -%}
+              {%- set prev = ns_yr.map.get((y - 1) | string) -%}
+              {%- if cur.tot is not none and prev is not none and prev.tot is not none and prev.tot > 0 -%}
+                {%- set diff = cur.tot - prev.tot -%}
+                {%- set pct = (diff / prev.tot) * 100 -%}
+                {%- set delta_str = ('+' if diff > 0 else '') ~ ('%.1f' | format(diff)) ~ ' (' ~ ('+' if pct > 0 else '') ~ ('%.1f' | format(pct)) ~ '%)' -%}
+              {%- else -%}
+                {%- set delta_str = '--' -%}
+              {%- endif -%}
+              {%- set cost_s = (('%.0f' | format(cur.cost)) ~ ' €' ~ ((' (' ~ cur.spct ~ '%☀️)') if cur.spct > 0 else '')) if cur.cost > 0 else '--' -%}
+              | **{{ y }}** | {{ cur.km }} | 🚗 {{ ('%.1f' | format(cur.drv)) if cur.drv is not none else '--' }} | {{ ('%.1f' | format(cur.tot)) if cur.tot is not none else '--' }} | {{ delta_str }} | {{ cost_s }} | {{ ('%.1f' | format(cur.temp)) if cur.temp is not none else '--' }} °C |
+              {% endfor %}
+
+              **Same Month vs. Last Year:**
+              {%- set ns_m = namespace(by_m={}) -%}
+              {%- for r in m_rows -%}
+                {%- set ns_m.by_m = dict(ns_m.by_m, **{(r[0] | string): r}) -%}
+              {%- endfor -%}
+              | Month | Current | Last Year | Δ Cons. | Δ Temp |
+              | :--- | ---: | ---: | ---: | ---: |
+              {% for r in m_rows[:12] -%}
+              {%- set mi = r[0] | int -%}
+              {%- set m_lbl = ((mi // 100) | string) ~ '-' ~ ('%02d' | format(mi % 100)) -%}
+              {%- set pitem = ns_m.by_m.get((mi - 100) | string) -%}
+              {%- set c_v = r[3] -%}
+              {%- set p_v = pitem[3] if pitem is not none else none -%}
+              {%- if c_v is not none and p_v is not none -%}
+                {%- set d_c = (c_v | float) - (p_v | float) -%}
+                {%- set d_c_str = ('+' if d_c > 0 else '') ~ ('%.1f' | format(d_c)) -%}
+              {%- else -%}
+                {%- set d_c_str = '--' -%}
+              {%- endif -%}
+              {%- if pitem is not none and r[7] is not none and pitem[7] is not none -%}
+                {%- set d_t = (r[7] | float) - (pitem[7] | float) -%}
+                {%- set d_t_str = ('+' if d_t > 0 else '') ~ ('%.1f' | format(d_t)) ~ ' °C' -%}
+              {%- else -%}
+                {%- set d_t_str = '--' -%}
+              {%- endif -%}
+              | {{ m_lbl }} | {{ ('%.1f' | format(c_v | float)) if c_v is not none else '--' }} | {{ ('%.1f' | format(p_v | float)) if p_v is not none else '--' }} | {{ d_c_str }} | {{ d_t_str }} |
+              {% endfor %}
+              {% else %}
+              *No monthly data for year-over-year comparison yet.*
+              {% endif %}
+          - type: markdown
+            title: Seasonal Year-over-Year (up to 20y)
+            content: |
+              {% set arch = state_attr('sensor.mg_charging_monthly_archive', 'rows') or [] %}
+              {% if (arch | length) > 0 %}
+                {% set m_rows = arch %}
+              {% else %}
+                {% set fb = state_attr('sensor.mg_charging_12m_history', 'history') or [] %}
+                {% set ns_fb = namespace(rows=[]) %}
+                {% for item in fb %}
+                  {% set mi = (item.m | string).replace('-', '') | int(0) %}
+                  {% if mi > 0 %}
+                    {% set ns_fb.rows = ns_fb.rows + [[mi, item.km|int(0), item.kwh|float(0), item.kwh100, item.preheat, item.preheat_battery|default(none), item.preheat_grid|default(none), item.temp|float(0), item.grid_kwh|default(0), item.solar_kwh|default(0), item.cost|default(0)]] %}
+                  {% endif %}
+                {% endfor %}
+                {% set m_rows = ns_fb.rows %}
+              {% endif %}
+              {% if m_rows | length > 0 %}
+              {%- set ns_s = namespace(buckets={}) -%}
+              {%- for r in m_rows -%}
+                {%- set yr = (r[0] // 100) | int -%}
+                {%- set mm = (r[0] % 100) | int -%}
+                {%- if yr > 0 and mm > 0 -%}
+                  {%- if mm == 12 -%}
+                    {%- set skey = ((yr + 1) * 10 + 1) | string -%}
+                    {%- set slabel = '❄️ Winter ' ~ (yr | string)[2:] ~ '/' ~ ((yr + 1) | string)[2:] -%}
+                  {%- elif mm in [1, 2] -%}
+                    {%- set skey = (yr * 10 + 1) | string -%}
+                    {%- set slabel = '❄️ Winter ' ~ ((yr - 1) | string)[2:] ~ '/' ~ (yr | string)[2:] -%}
+                  {%- elif mm in [3, 4, 5] -%}
+                    {%- set skey = (yr * 10 + 2) | string -%}
+                    {%- set slabel = '🌱 Spring ' ~ yr -%}
+                  {%- elif mm in [6, 7, 8] -%}
+                    {%- set skey = (yr * 10 + 3) | string -%}
+                    {%- set slabel = '☀️ Summer ' ~ yr -%}
+                  {%- else -%}
+                    {%- set skey = (yr * 10 + 4) | string -%}
+                    {%- set slabel = '🍂 Autumn ' ~ yr -%}
+                  {%- endif -%}
+                  {%- set old = ns_s.buckets.get(skey, {'label': slabel, 'km': 0, 'kwh': 0.0, 'dkwh': 0.0, 'tsum': 0.0, 'cnt': 0, 'cost': 0.0}) -%}
+                  {%- set km = r[1] | int(0) -%}
+                  {%- set kwh = r[2] | float(0) -%}
+                  {%- set bat_p = (r[5] | float(0)) if r[5] is not none else ((r[4] | float(0)) if r[4] is not none else 0.0) -%}
+                  {%- set dkwh = (kwh - bat_p) if (bat_p > 0 and kwh > bat_p) else kwh -%}
+                  {%- set upd = {
+                    'label': slabel,
+                    'km': old.km + km,
+                    'kwh': old.kwh + kwh,
+                    'dkwh': old.dkwh + dkwh,
+                    'tsum': old.tsum + (r[7] | float(0)),
+                    'cnt': old.cnt + 1,
+                    'cost': old.cost + (r[10] | float(0) if (r | length) > 10 else 0.0)
+                  } -%}
+                  {%- set ns_s.buckets = dict(ns_s.buckets, **{skey: upd}) -%}
+                {%- endif -%}
+              {%- endfor -%}
+              | Season | km | Drive | Total | Cost | Ø Temp |
+              | :--- | ---: | ---: | ---: | ---: | ---: |
+              {% for skey in (ns_s.buckets.keys() | list | sort(reverse=true))[:16] -%}
+              {%- set b = ns_s.buckets[skey] -%}
+              {%- set tot100 = ('%.1f' | format((b.kwh / b.km) * 100)) if b.km >= 1 else '--' -%}
+              {%- set drv100 = ('%.1f' | format((b.dkwh / b.km) * 100)) if b.km >= 1 else '--' -%}
+              {%- set tavg = ('%.1f' | format(b.tsum / b.cnt)) if b.cnt >= 1 else '--' -%}
+              {%- set c_s = (('%.0f' | format(b.cost)) ~ ' €') if b.cost > 0 else '--' -%}
+              | {{ b.label }} | {{ b.km }} | 🚗 {{ drv100 }} | {{ tot100 }} | {{ c_s }} | {{ tavg }} °C |
+              {% endfor %}
+              {% else %}
+              *No seasonal history yet.*
+              {% endif %}
+          - type: markdown
+            title: Multi-Year Monthly History (up to 20y / 240m)
+            content: |
+              {% set arch = state_attr('sensor.mg_charging_monthly_archive', 'rows') or state_attr('sensor.mg_charging_monthly_archive_20y', 'rows') or [] %}
+              {% if (arch | length) > 0 %}
+                {% set m_rows = arch %}
+              {% else %}
+                {% set fb = state_attr('sensor.mg_charging_12m_history', 'history') or [] %}
+                {% set ns_fb = namespace(rows=[]) %}
+                {% for item in fb %}
+                  {% set mi = (item.m | string).replace('-', '') | int(0) %}
+                  {% if mi > 0 %}
+                    {% set ns_fb.rows = ns_fb.rows + [[mi, item.km|int(0), item.kwh|float(0), item.kwh100, item.preheat, item.preheat_battery|default(none), item.preheat_grid|default(none), item.temp|float(0), item.grid_kwh|default(0), item.solar_kwh|default(0), item.cost|default(0), item.bms_count|default(0)]] %}
+                  {% endif %}
+                {% endfor %}
+                {% set m_rows = ns_fb.rows %}
+              {% endif %}
+              {% if m_rows | length > 0 %}
+              | Month | km | Ø Temp | Consumption & Cost |
+              | :--- | ---: | ---: | :--- |
+              {% for r in m_rows[:240] %}
+              {%- set mi = r[0] | int -%}
+              {%- set m_lbl = ((mi // 100) | string) ~ '-' ~ ('%02d' | format(mi % 100)) -%}
+              {%- set km = r[1] | float(0) -%}
+              {%- set kwh = r[2] | float(0) -%}
+              {%- set kwh100 = r[3] -%}
+              {%- set pre_total = r[4] | float(0) if r[4] is not none else 0.0 -%}
+              {%- set pre_bat = (r[5] | float(0)) if r[5] is not none else pre_total -%}
+              {%- if kwh100 is not none -%}
+                {%- set drive_str = '' -%}
+                {%- if pre_bat > 0 and km >= 1 and kwh > pre_bat -%}
+                  {%- set drive_kwh100 = ((kwh - pre_bat) / km) * 100 -%}
+                  {%- set drive_str = ' (🚗 ' ~ ('%.1f' | format(drive_kwh100)) ~ ')' -%}
+                {%- endif -%}
+                {%- set val_str = '**' ~ ('%.1f' | format(kwh100 | float)) ~ ' kWh/100**' ~ drive_str -%}
+              {%- else -%}
+                {%- set val_str = ('%.1f' | format(kwh)) ~ ' kWh' -%}
+              {%- endif -%}
+              {%- set pre_str = (' · 🔥 ' ~ ('%.1f' | format(pre_total)) ~ ' kWh') if pre_total > 0 else '' -%}
+              {%- set m_grd = r[8] | float(0) if (r | length) > 8 else 0.0 -%}
+              {%- set m_sol = r[9] | float(0) if (r | length) > 9 else 0.0 -%}
+              {%- set m_cost = r[10] | float(0) if (r | length) > 10 else 0.0 -%}
+              {%- set m_chg = m_grd + m_sol -%}
+              {%- set chg_m_str = (' · ⚡ ' ~ ('%.1f' | format(m_chg)) ~ ' kWh') if m_chg > 0.1 else '' -%}
+              {%- set c_str = (' · 💶 ' ~ ('%.2f' | format(m_cost)) ~ ' €' ~ ((' (' ~ ((m_sol / m_chg * 100) | round(0) | int) ~ '% ☀️)') if (m_chg > 0.1 and m_sol > 0.05) else '')) if (m_cost > 0 or m_chg > 0.1) else '' -%}
+              {%- set m_bms = r[11] | int(0) if (r | length) > 11 else 0 -%}
+              {%- set bms_str = (' · ✅ ' ~ m_bms ~ '× BMS') if m_bms > 0 else '' -%}
+              | {{ m_lbl }} | {{ r[1] }} | {{ r[7] }} °C | {{ val_str }}{{ pre_str }}{{ chg_m_str }}{{ c_str }}{{ bms_str }} |
+              {% endfor %}
+              {% else %}
+              *No monthly consumption recorded yet.*
+              {% endif %}
+      - type: grid
+        cards:
+          - type: statistics-graph
+            title: Unlimited Long-Term Statistics (Monthly Mean)
+            days_to_show: 365
+            period: month
+            chart_type: line
+            stat_types:
+              - mean
+            entities:
+              - entity: sensor.mg_charging_daily_consumption
+                name: Total (kWh/100km)
+              - entity: sensor.mg_charging_daily_drive_consumption
+                name: Drive Only (kWh/100km)
+              - entity: sensor.mg_charging_daily_avg_temperature
+                name: Avg. Temp (°C)
+          - type: statistics-graph
+            title: Unlimited Long-Term Daily Averages (Monthly Mean)
+            days_to_show: 365
+            period: month
+            chart_type: bar
+            stat_types:
+              - mean
+            entities:
+              - entity: sensor.mg_charging_daily_distance
+                name: Distance (km/day)
+              - entity: sensor.mg_charging_daily_energy
+                name: Energy (kWh/day)
+              - entity: sensor.mg_charging_daily_preheat
+                name: Preheat (kWh/day)
+          - type: statistics-graph
+            title: Unlimited Long-Term Charging Cost & Solar (Monthly Mean)
+            days_to_show: 365
+            period: month
+            chart_type: bar
+            stat_types:
+              - mean
+            entities:
+              - entity: sensor.mg_charging_daily_cost
+                name: Cost (€/day)
+              - entity: sensor.mg_charging_daily_grid_kwh
+                name: Grid (kWh/day)
+              - entity: sensor.mg_charging_daily_solar_kwh
+                name: Solar (kWh/day)
+          - type: markdown
+            title: Learned AC Charging Curve by SoC (kW & A)
+            content: |
+              {% set bands = state_attr('sensor.mg_charging_power_curve', 'bands') or {} %}
+              {% if (bands | length) > 0 %}
+              {% set defs = [
+                ('0–70 %', 'b0'),
+                ('70–80 %', 'b70'),
+                ('80–90 %', 'b80'),
+                ('90–95 %', 'b90'),
+                ('95–100 %', 'b95')
+              ] %}
+              {% set b0_kw = bands.get('b0', {}).get('kw', 0) | float(0) %}
+              | SoC | Power | Current | Share | Samples |
+              | :--- | ---: | ---: | ---: | ---: |
+              {% for lbl, key in defs -%}
+              {%- set b = bands.get(key) -%}
+              {%- if b is mapping and (b.get('n', 0) | int(0)) > 0 -%}
+                {%- set kw = b.get('kw', 0) | float(0) -%}
+                {%- set amp = b.get('a') -%}
+                {%- set n = b.get('n', 0) | int(0) -%}
+                {%- set share = ((kw / b0_kw) * 100) | round(0) | int ~ ' %' if b0_kw > 0.3 else '--' -%}
+                | **{{ lbl }}** | {{ '%.1f' | format(kw) }} kW | {{ ('%.1f' | format(amp | float)) ~ ' A' if amp is not none else '--' }} | {{ share }} | {{ n }} |
+              {%- else -%}
+                | {{ lbl }} | -- | -- | -- | 0 |
+              {%- endif -%}
+              {% endfor %}
+              *First 90s after charge start / plug-in are ignored while current settles.*
+              {% else %}
+              *No charging curve samples recorded yet (sampled automatically every minute after 90s settling).*
+              {% endif %}

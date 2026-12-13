@@ -173,6 +173,133 @@ input_number:
     step: 1
     mode: box
 
+  mg_charging_grid_price:
+    name: "MG Charging: Grid Electricity Price"
+    min: 0
+    max: 2.0
+    step: 0.01
+    unit_of_measurement: "€/kWh"
+    mode: box
+    icon: mdi:currency-eur
+
+  mg_charging_solar_price:
+    name: "MG Charging: Solar Price / Feed-in Tariff"
+    min: 0
+    max: 1.0
+    step: 0.01
+    unit_of_measurement: "€/kWh"
+    mode: box
+    icon: mdi:solar-power
+
+  mg_charging_manual_solar_share:
+    name: "MG Charging: Manual Solar Share"
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:solar-panel
+
+  mg_charging_bms_balance_min:
+    name: "MG Charging: BMS Balancing Time at 100%"
+    min: 5
+    max: 90
+    step: 5
+    unit_of_measurement: "min"
+    mode: box
+    icon: mdi:battery-sync
+
+  mg_charging_session_grid_kwh:
+    name: "MG Charging: Session Grid Energy"
+    min: 0
+    max: 200
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+    icon: mdi:transmission-tower
+
+  mg_charging_session_solar_kwh:
+    name: "MG Charging: Session Solar Energy"
+    min: 0
+    max: 200
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+    icon: mdi:solar-power
+
+  mg_charging_session_cost:
+    name: "MG Charging: Session Cost"
+    min: 0
+    max: 500
+    step: 0.01
+    unit_of_measurement: "€"
+    mode: box
+    icon: mdi:cash
+
+  mg_charging_today_grid_kwh:
+    name: "MG Charging: Today Grid Energy"
+    min: 0
+    max: 200
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_today_solar_kwh:
+    name: "MG Charging: Today Solar Energy"
+    min: 0
+    max: 200
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_today_cost:
+    name: "MG Charging: Today Cost"
+    min: 0
+    max: 500
+    step: 0.01
+    unit_of_measurement: "€"
+    mode: box
+
+  mg_charging_today_charge_soc:
+    name: "MG Charging: Today Charge SoC"
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+
+  mg_charging_last_wallbox_energy_kwh:
+    name: "MG Charging: Last Wallbox Energy (Internal)"
+    min: -1
+    max: 1000000
+    step: 0.001
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_month_grid_kwh:
+    name: "MG Charging: Current Month Grid Energy (Internal)"
+    min: 0
+    max: 10000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_month_solar_kwh:
+    name: "MG Charging: Current Month Solar Energy (Internal)"
+    min: 0
+    max: 10000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+
+  mg_charging_month_cost:
+    name: "MG Charging: Current Month Cost (Internal)"
+    min: 0
+    max: 5000
+    step: 0.01
+    unit_of_measurement: "€"
+    mode: box
+
 input_datetime:
   mg_expected_finish_time:
     name: MG Expected Finish Time
@@ -204,6 +331,21 @@ input_text:
     name: "MG Charging: Last Recorded Date (Internal)"
     max: 16
 
+  mg_charging_grid_price_sensor:
+    name: "MG Smart Charging: Dynamic Grid Price Sensor (optional)"
+    max: 100
+    icon: mdi:cash-clock
+
+  mg_charging_solar_sensor:
+    name: "MG Smart Charging: Solar % or House Grid Power Sensor (optional)"
+    max: 100
+    icon: mdi:solar-power
+
+  mg_charging_wallbox_energy_sensor:
+    name: "MG Smart Charging: Wallbox Energy Sensor kWh (optional)"
+    max: 100
+    icon: mdi:meter-electric
+
 input_select:
   mg_charging_temp_source:
     name: "MG Smart Charging: Temperature Source"
@@ -214,11 +356,24 @@ input_select:
       - Average (Custom & Weather)
     icon: mdi:thermometer-lines
 
+  mg_charging_cost_source:
+    name: "MG Smart Charging: Cost & Solar Source"
+    options:
+      - Grid only (100% Grid)
+      - Solar Share % Sensor
+      - House Grid Power Sensor (Auto PV Split)
+      - Manual Solar Share (%)
+    icon: mdi:solar-power-variant-outline
+
   mg_charging_restore_slot:
     name: "MG Smart Charging: Restore Snapshot"
     options:
       - Factory Defaults
     icon: mdi:history
+
+shell_command:
+  mg_charging_upsert_csv: >-
+    python3 -c "import csv, json, os, sys; p='mg_charging_history.csv'; hdr=['date','km','kwh','kwh100','preheat','preheat_battery','preheat_grid','temp','charged_kwh','grid_kwh','solar_kwh','cost','bms','charge_soc']; inc=json.loads(sys.argv[1]); cur={r[0]:(r+['']*14)[:14] for r in (csv.reader(open(p,encoding='utf-8')) if os.path.exists(p) else []) if r and r[0]!='date'}; [(lambda k,ex: cur.update({k: ex[:8]+ex[8:12]+[('' if r[12] is None else str(r[12])), ('' if (len(r)<=13 or r[13] is None) else str(r[13]))] if (ex and len(r)>=13 and r[8:12]==[None,None,None,None]) else [('' if v is None else str(v)) for v in (list(r)+[None]*14)[:14]]}))(str(r[0]), cur.get(str(r[0]))) for r in inc if r and (str(r[0]) not in cur or len(inc)==1)]; f=open(p,'w',newline='',encoding='utf-8'); w=csv.writer(f); w.writerow(hdr); w.writerows([cur[k] for k in sorted(cur,reverse=True)]); f.close()" '{{ rows_json }}'
 
 template:
   - binary_sensor:
@@ -312,42 +467,308 @@ template:
             {% else %}10.0{% endif %}
           {% endif %}
 
+      - name: "MG Charging Active Grid Price"
+        unique_id: mg_charging_active_grid_price
+        unit_of_measurement: "€/kWh"
+        icon: mdi:currency-eur
+        state: >-
+          {% set eid = states('input_text.mg_charging_grid_price_sensor') | trim %}
+          {% set raw = states(eid) if eid not in ['', 'unknown', 'unavailable'] else '' %}
+          {% if is_number(raw) %}
+            {{ [0.0, raw | float] | max | round(4) }}
+          {% else %}
+            {{ states('input_number.mg_charging_grid_price') | float(0.30) | round(4) }}
+          {% endif %}
+
+      - name: "MG Charging Live Solar Share"
+        unique_id: mg_charging_live_solar_share
+        unit_of_measurement: "%"
+        icon: mdi:solar-power
+        state: >-
+          {% set mode = states('input_select.mg_charging_cost_source') %}
+          {% if mode in ['Solar Share % Sensor', 'Solaranteil-%-Sensor'] %}
+            {% set eid = states('input_text.mg_charging_solar_sensor') | trim %}
+            {% set val = states(eid) if eid not in ['', 'unknown', 'unavailable'] else '' %}
+            {{ ([0.0, [100.0, val | float(0)] | min] | max) | round(1) if is_number(val) else 0.0 }}
+          {% elif mode in ['House Grid Power Sensor (Auto PV Split)', 'Haus-Netzleistungssensor (Auto-PV-Split)'] %}
+            {% set eid = states('input_text.mg_charging_solar_sensor') | trim %}
+            {% set raw = states(eid) if eid not in ['', 'unknown', 'unavailable'] else '' %}
+            {% if is_number(raw) %}
+              {% set unit = (state_attr(eid, 'unit_of_measurement') | default('W', true)) | string | lower %}
+              {% set p_grid_kw = (raw | float / 1000.0) if unit == 'w' else (raw | float) %}
+              {% set p_chg = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
+              {% if p_chg > 0.2 %}
+                {% set grid_for_car = [0.0, [p_chg, p_grid_kw] | min] | max %}
+                {{ (((p_chg - grid_for_car) / p_chg) * 100.0) | round(1) }}
+              {% else %}
+                {{ 100.0 if p_grid_kw <= 0 else 0.0 }}
+              {% endif %}
+            {% else %}
+              0.0
+            {% endif %}
+          {% elif mode in ['Manual Solar Share (%)', 'Manueller Solaranteil (%)'] %}
+            {{ ([0.0, [100.0, states('input_number.mg_charging_manual_solar_share') | float(0)] | min] | max) | round(1) }}
+          {% else %}
+            0.0
+          {% endif %}
+
+      - name: "MG Charging Estimated Minutes"
+        unique_id: mg_charging_estimated_minutes
+        unit_of_measurement: "min"
+        icon: mdi:timer-outline
+        state: >-
+          {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
+          {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
+          {% set full = is_state('input_boolean.mg_charge_full_100', 'on') %}
+          {% set goal = 100 if full else (states('input_number.mg_charge_limit') | float(80)) %}
+          {% set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) %}
+          {% set sw = states.switch.YOUR_MG_PREFIX_charging %}
+          {% set gun = states.binary_sensor.YOUR_MG_PREFIX_charging_gun_state %}
+          {% set now_ts = as_timestamp(now()) %}
+          {% set chg_sec = (now_ts - as_timestamp(sw.last_changed, 0)) if (sw is not none and sw.state == 'on') else 0 %}
+          {% set gun_sec = (now_ts - as_timestamp(gun.last_changed, 0)) if (gun is not none and gun.state == 'on') else 999 %}
+          {% set settled = is_chg and chg_sec >= 90 and gun_sec >= 90 %}
+          {% set live_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
+          {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
+          {% set default_kw = raw_default if raw_default > 0.5 else 8.8 %}
+          {% set bands = state_attr('sensor.mg_charging_power_curve', 'bands') or {} %}
+          {% set b0_kw = (bands.get('b0', {}).get('kw', 0) | float(0)) if (bands.get('b0', {}).get('n', 0) | int(0)) >= 2 else 0 %}
+          {% set base_kw = live_kw if (settled and live_kw > 0.5 and soc < 70) else (b0_kw if (not settled and b0_kw > 0.5) else (live_kw if (settled and live_kw > 0.5) else default_kw)) %}
+          {% set slices = [(0, 70, 'b0'), (70, 80, 'b70'), (80, 90, 'b80'), (90, 95, 'b90'), (95, 100, 'b95')] %}
+          {% set ns = namespace(mins=0.0) %}
+          {% for lo, hi, key in slices %}
+            {% set overlap = [0.0, ([goal, hi] | min) - ([soc, lo] | max)] | max %}
+            {% if overlap > 0 %}
+              {% set seg_kwh = cap * overlap / 100.0 %}
+              {% set b = bands.get(key, {}) %}
+              {% set b_ok = (b.get('n', 0) | int(0)) >= 2 and (b.get('kw', 0) | float(0)) > 0.3 %}
+              {% if settled and live_kw > 0.5 and soc >= lo and soc < hi %}
+                {% set seg_kw = live_kw %}
+              {% elif b_ok %}
+                {% set seg_kw = [base_kw, b.get('kw') | float] | min %}
+              {% else %}
+                {% set seg_kw = base_kw %}
+              {% endif %}
+              {% set ns.mins = ns.mins + ((seg_kwh / seg_kw) * 60.0) %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.mins | round(0) | int }}
+        attributes:
+          settled: >-
+            {% set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) %}
+            {% set sw = states.switch.YOUR_MG_PREFIX_charging %}
+            {% set gun = states.binary_sensor.YOUR_MG_PREFIX_charging_gun_state %}
+            {% set now_ts = as_timestamp(now()) %}
+            {% set chg_sec = (now_ts - as_timestamp(sw.last_changed, 0)) if (sw is not none and sw.state == 'on') else 0 %}
+            {% set gun_sec = (now_ts - as_timestamp(gun.last_changed, 0)) if (gun is not none and gun.state == 'on') else 999 %}
+            {{ is_chg and chg_sec >= 90 and gun_sec >= 90 and (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.5) }}
+          settling: >-
+            {% set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) %}
+            {% set sw = states.switch.YOUR_MG_PREFIX_charging %}
+            {% set gun = states.binary_sensor.YOUR_MG_PREFIX_charging_gun_state %}
+            {% set now_ts = as_timestamp(now()) %}
+            {% set chg_sec = (now_ts - as_timestamp(sw.last_changed, 0)) if (sw is not none and sw.state == 'on') else 0 %}
+            {% set gun_sec = (now_ts - as_timestamp(gun.last_changed, 0)) if (gun is not none and gun.state == 'on') else 999 %}
+            {{ is_chg and (chg_sec < 90 or gun_sec < 90) }}
+          effective_kw: >-
+            {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
+            {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
+            {% set full = is_state('input_boolean.mg_charge_full_100', 'on') %}
+            {% set goal = 100 if full else (states('input_number.mg_charge_limit') | float(80)) %}
+            {% set demand = [0.0, cap * (goal - soc) / 100.0] | max %}
+            {% set m = this.state | float(0) if (this is defined and this.state is defined and is_number(this.state)) else 0 %}
+            {% if demand > 0.05 and m > 0 %}
+              {{ (demand / (m / 60.0)) | round(1) }}
+            {% else %}
+              {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
+              {{ (raw_default if raw_default > 0.5 else 8.8) | round(1) }}
+            {% endif %}
+
+  - trigger:
+      - trigger: time_pattern
+        minutes: "/1"
+        id: sample
+      - trigger: homeassistant
+        event: start
+        id: init
+      - trigger: event
+        event_type: event_template_reloaded
+        id: init
+    sensor:
+      - name: "MG Charging Power Curve"
+        unique_id: mg_charging_power_curve
+        unit_of_measurement: "kW"
+        icon: mdi:chart-bell-curve
+        state: >-
+          {% set bands = (this.attributes.get('bands') or {}) if (this is defined and this.attributes is defined) else {} %}
+          {% set p_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
+          {% if is_state('switch.YOUR_MG_PREFIX_charging', 'on') and p_kw > 0.3 %}
+            {{ p_kw | round(1) }}
+          {% else %}
+            {{ bands.get('b0', {}).get('kw', states('input_number.mg_default_charging_power') | float(7.5)) | float | round(1) }}
+          {% endif %}
+        attributes:
+          bands: >-
+            {% set prev = (this.attributes.get('bands') or {}) if (this is defined and this.attributes is defined) else {} %}
+            {% set is_chg = is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.3) %}
+            {% set sw = states.switch.YOUR_MG_PREFIX_charging %}
+            {% set gun = states.binary_sensor.YOUR_MG_PREFIX_charging_gun_state %}
+            {% set now_ts = as_timestamp(now()) %}
+            {% set chg_sec = (now_ts - as_timestamp(sw.last_changed, 0)) if (sw is not none and sw.state == 'on') else 0 %}
+            {% set gun_sec = (now_ts - as_timestamp(gun.last_changed, 0)) if (gun is not none and gun.state == 'on') else 999 %}
+            {% set p_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
+            {% set p_a = states('sensor.YOUR_MG_PREFIX_charging_current') | float(-1) %}
+            {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(-1) %}
+            {% if trigger.id == 'sample' and is_chg and chg_sec >= 90 and gun_sec >= 90 and p_kw > 0.3 and soc >= 0 %}
+              {% set key = 'b0' if soc < 70 else ('b70' if soc < 80 else ('b80' if soc < 90 else ('b90' if soc < 95 else 'b95'))) %}
+              {% set b0_kw = (prev.get('b0', {}).get('kw', 0) | float(0)) %}
+              {% set b0_n = (prev.get('b0', {}).get('n', 0) | int(0)) %}
+              {% set allow_learn = (soc >= 70) or (b0_n < 3) or (p_kw >= (b0_kw * 0.7)) %}
+              {% if allow_learn %}
+                {% set cur = prev.get(key, {}) %}
+                {% set old_n = cur.get('n', 0) | int(0) %}
+                {% set old_kw = cur.get('kw', p_kw) | float(p_kw) %}
+                {% set old_a = cur.get('a', p_a) | float(p_a) %}
+                {% set w = [old_n, 29] | min %}
+                {% set new_kw = ((old_kw * w + p_kw) / (w + 1)) | round(2) %}
+                {% set new_a = (((old_a * w + p_a) / (w + 1)) | round(1)) if p_a >= 0 else (cur.get('a', none)) %}
+                {% set upd = {'kw': new_kw, 'a': new_a, 'n': old_n + 1} %}
+                {{ dict(prev, **{key: upd}) }}
+              {% else %}
+                {{ prev }}
+              {% endif %}
+            {% else %}
+              {{ prev }}
+            {% endif %}
+
+  - trigger:
+      - trigger: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        to: "on"
+        id: reset
+      - trigger: event
+        event_type: mg_charging_cost_step_consumed
+        id: reset
+      - trigger: time_pattern
+        minutes: "/1"
+        id: sample
+    sensor:
+      - name: "MG Charging Session Solar Avg"
+        unique_id: mg_charging_session_solar_avg
+        unit_of_measurement: "%"
+        icon: mdi:solar-power
+        state: >-
+          {% if trigger.id == 'reset' %}
+            {{ states('sensor.mg_charging_live_solar_share') | float(0) | round(1) }}
+          {% elif is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) %}
+            {% set prev_sum = (this.attributes.get('sum', 0) | float(0)) if (this is defined and this.attributes is defined) else 0.0 %}
+            {% set prev_cnt = (this.attributes.get('cnt', 0) | int(0)) if (this is defined and this.attributes is defined) else 0 %}
+            {% set cur = states('sensor.mg_charging_live_solar_share') | float(0) %}
+            {{ ((prev_sum + cur) / (prev_cnt + 1)) | round(1) }}
+          {% else %}
+            {{ this.state if (this is defined and this.state is defined and is_number(this.state)) else (states('sensor.mg_charging_live_solar_share') | float(0) | round(1)) }}
+          {% endif %}
+        attributes:
+          sum: >-
+            {% if trigger.id == 'reset' %}
+              0
+            {% elif is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) %}
+              {% set prev_sum = (this.attributes.get('sum', 0) | float(0)) if (this is defined and this.attributes is defined) else 0.0 %}
+              {{ (prev_sum + (states('sensor.mg_charging_live_solar_share') | float(0))) | round(2) }}
+            {% else %}
+              {{ (this.attributes.get('sum', 0) | float(0)) if (this is defined and this.attributes is defined) else 0 }}
+            {% endif %}
+          cnt: >-
+            {% if trigger.id == 'reset' %}
+              0
+            {% elif is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) %}
+              {% set prev_cnt = (this.attributes.get('cnt', 0) | int(0)) if (this is defined and this.attributes is defined) else 0 %}
+              {{ prev_cnt + 1 }}
+            {% else %}
+              {{ (this.attributes.get('cnt', 0) | int(0)) if (this is defined and this.attributes is defined) else 0 }}
+            {% endif %}
+
   - trigger:
       - trigger: event
         event_type: mg_charging_daily_recorded
+        id: daily
+      - trigger: event
+        event_type: mg_charging_full_charge_updated
+        id: bms
     sensor:
       - name: "MG Charging 30d History"
         unique_id: mg_charging_30d_history
         unit_of_measurement: "kWh/100km"
         icon: mdi:calendar-month
-        state: "{{ trigger.event.data.kwh100 | float(0) | round(1) }}"
+        state: >-
+          {% if trigger.id == 'bms' %}
+            {{ this.state if (this is defined and this.state is defined and this.state not in ['unknown', 'unavailable', '']) else 0 }}
+          {% else %}
+            {{ trigger.event.data.kwh100 | float(0) | round(1) }}
+          {% endif %}
         attributes:
           history: >-
             {% set prev = (this.attributes.get('history') or []) if this is defined and this.attributes is defined else [] %}
-            {% set dt = trigger.event.data.date | default('', true) | string %}
-            {% set m_str = trigger.event.data.m | default('', true) | string %}
-            {% set d_str = (dt[8:10] ~ '.' ~ dt[5:7]) if (dt | length == 10 and dt[4] == '-') else (trigger.event.data.d | default('', true) | string) %}
-            {% set entry = {
-              'd': d_str,
-              'date': dt if dt else none,
-              'm': m_str if m_str else (dt[:7] if dt | length >= 7 else none),
-              'km': trigger.event.data.km,
-              'kwh': trigger.event.data.kwh,
-              'kwh100': trigger.event.data.kwh100,
-              'preheat': trigger.event.data.preheat,
-              'preheat_battery': trigger.event.data.preheat_battery | default(none),
-              'preheat_grid': trigger.event.data.preheat_grid | default(none),
-              'temp': trigger.event.data.temp
-            } %}
-            {% set ns = namespace(keep=[]) %}
-            {% for item in prev %}
-              {% set item_date = item.get('date') %}
-              {% set same_day = (item_date == dt) if (dt and item_date) else ((item.get('d') | string) == d_str) %}
-              {% if not same_day %}
-                {% set ns.keep = ns.keep + [item] %}
+            {% if trigger.id == 'bms' %}
+              {% if trigger.event.data.last_100_status == 'balanced' and trigger.event.data.last_balanced_at %}
+                {% set b_ts = as_timestamp(trigger.event.data.last_balanced_at, 0) %}
+                {% if b_ts > 0 %}
+                  {% set b_dt = b_ts | timestamp_custom('%Y-%m-%d', true) %}
+                  {% set b_d = b_dt[8:10] ~ '.' ~ b_dt[5:7] %}
+                  {% set ns = namespace(out=[]) %}
+                  {% for item in prev %}
+                    {% set item_date = item.get('date') %}
+                    {% set same_day = (item_date == b_dt) if item_date else ((item.get('d') | string) == b_d) %}
+                    {% if same_day %}
+                      {% set ns.out = ns.out + [dict(item, bms=true, charge_soc=100)] %}
+                    {% else %}
+                      {% set ns.out = ns.out + [item] %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ ns.out[:30] }}
+                {% else %}
+                  {{ prev }}
+                {% endif %}
+              {% else %}
+                {{ prev }}
               {% endif %}
-            {% endfor %}
-            {{ ([entry] + ns.keep)[:30] }}
+            {% else %}
+              {% set dt = trigger.event.data.date | default('', true) | string %}
+              {% set m_str = trigger.event.data.m | default('', true) | string %}
+              {% set d_str = (dt[8:10] ~ '.' ~ dt[5:7]) if (dt | length == 10 and dt[4] == '-') else (trigger.event.data.d | default('', true) | string) %}
+              {% set ns = namespace(keep=[], prev_bms=false) %}
+              {% for item in prev %}
+                {% set item_date = item.get('date') %}
+                {% set same_day = (item_date == dt) if (dt and item_date) else ((item.get('d') | string) == d_str) %}
+                {% if same_day %}
+                  {% if item.get('bms') | default(false, true) | bool(false) %}
+                    {% set ns.prev_bms = true %}
+                  {% endif %}
+                {% else %}
+                  {% set ns.keep = ns.keep + [item] %}
+                {% endif %}
+              {% endfor %}
+              {% set bms_val = (trigger.event.data.bms | default(false, true) | bool(false)) or ns.prev_bms %}
+              {% set entry = {
+                'd': d_str,
+                'date': dt if dt else none,
+                'm': m_str if m_str else (dt[:7] if dt | length >= 7 else none),
+                'km': trigger.event.data.km,
+                'kwh': trigger.event.data.kwh,
+                'kwh100': trigger.event.data.kwh100,
+                'preheat': trigger.event.data.preheat,
+                'preheat_battery': trigger.event.data.preheat_battery | default(none),
+                'preheat_grid': trigger.event.data.preheat_grid | default(none),
+                'temp': trigger.event.data.temp,
+                'bms': bms_val,
+                'charged_kwh': trigger.event.data.charged_kwh | default(0) | float(0) | round(2),
+                'grid_kwh': trigger.event.data.grid_kwh | default(0) | float(0) | round(2),
+                'solar_kwh': trigger.event.data.solar_kwh | default(0) | float(0) | round(2),
+                'cost': trigger.event.data.cost | default(0) | float(0) | round(2),
+                'charge_soc': trigger.event.data.charge_soc | default(none)
+              } %}
+              {{ ([entry] + ns.keep)[:30] }}
+            {% endif %}
 
   - trigger:
       - trigger: event
@@ -370,10 +791,121 @@ template:
               'preheat': trigger.event.data.preheat,
               'preheat_battery': trigger.event.data.preheat_battery | default(none),
               'preheat_grid': trigger.event.data.preheat_grid | default(none),
-              'temp': trigger.event.data.temp
+              'temp': trigger.event.data.temp,
+              'grid_kwh': trigger.event.data.grid_kwh | default(0),
+              'solar_kwh': trigger.event.data.solar_kwh | default(0),
+              'cost': trigger.event.data.cost | default(0),
+              'bms_count': trigger.event.data.bms_count | default(0) | int(0)
             } %}
             {% set filtered = prev | rejectattr('m', 'equalto', m_key) | list %}
-            {{ ([entry] + filtered)[:12] }}
+            {{ ([entry] + filtered)[:60] }}
+
+  - trigger:
+      - trigger: event
+        event_type: mg_charging_monthly_archive_updated
+    sensor:
+      - name: "MG Charging Monthly Archive (20y)"
+        unique_id: mg_charging_monthly_archive
+        unit_of_measurement: "months"
+        icon: mdi:archive-outline
+        state: "{{ trigger.event.data.rows | default([]) | length }}"
+        attributes:
+          rows: "{{ trigger.event.data.rows | default([]) }}"
+
+  - trigger:
+      - trigger: event
+        event_type: mg_charging_pool_updated
+    sensor:
+      - name: "MG Charging Data Pool 1"
+        unique_id: mg_charging_pool_1
+        unit_of_measurement: "days"
+        icon: mdi:database-outline
+        state: >-
+          {{ (trigger.event.data.p1 | default([]) | length) +
+             (trigger.event.data.p2 | default([]) | length) }}
+        attributes:
+          rows: "{{ trigger.event.data.p1 | default([]) }}"
+      - name: "MG Charging Data Pool 2"
+        unique_id: mg_charging_pool_2
+        unit_of_measurement: "days"
+        icon: mdi:database-outline
+        state: "{{ trigger.event.data.p2 | default([]) | length }}"
+        attributes:
+          rows: "{{ trigger.event.data.p2 | default([]) }}"
+
+  - trigger:
+      - trigger: event
+        event_type: mg_charging_daily_recorded
+    sensor:
+      - name: "MG Charging Daily Consumption"
+        unique_id: mg_charging_daily_consumption
+        unit_of_measurement: "kWh/100km"
+        state_class: measurement
+        icon: mdi:lightning-bolt
+        availability: "{{ trigger.event.data.kwh100 is not none and is_number(trigger.event.data.kwh100) }}"
+        state: "{{ trigger.event.data.kwh100 | float | round(1) }}"
+      - name: "MG Charging Daily Drive Consumption"
+        unique_id: mg_charging_daily_drive_consumption
+        unit_of_measurement: "kWh/100km"
+        state_class: measurement
+        icon: mdi:car-electric
+        availability: "{{ trigger.event.data.km | int(0) >= 1 and is_number(trigger.event.data.kwh) }}"
+        state: >-
+          {% set km = trigger.event.data.km | float(0) %}
+          {% set kwh = trigger.event.data.kwh | float(0) %}
+          {% set pb = trigger.event.data.preheat_battery %}
+          {% set p = trigger.event.data.preheat %}
+          {% set bat_pre = (pb | float(0)) if (pb is not none and is_number(pb)) else ((p | float(0)) if (p is not none and is_number(p)) else 0.0) %}
+          {% set drive_kwh = (kwh - bat_pre) if (bat_pre > 0 and kwh > bat_pre) else kwh %}
+          {{ ((drive_kwh / km) * 100) | round(1) }}
+      - name: "MG Charging Daily Distance"
+        unique_id: mg_charging_daily_distance
+        unit_of_measurement: "km"
+        device_class: distance
+        state_class: measurement
+        icon: mdi:map-marker-distance
+        state: "{{ trigger.event.data.km | int(0) }}"
+      - name: "MG Charging Daily Energy"
+        unique_id: mg_charging_daily_energy
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: measurement
+        icon: mdi:battery-charging
+        state: "{{ trigger.event.data.kwh | float(0) | round(2) }}"
+      - name: "MG Charging Daily Preheat"
+        unique_id: mg_charging_daily_preheat
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: measurement
+        icon: mdi:fire
+        state: "{{ trigger.event.data.preheat | float(0) | round(2) }}"
+      - name: "MG Charging Daily Avg Temperature"
+        unique_id: mg_charging_daily_avg_temperature
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:thermometer
+        state: "{{ trigger.event.data.temp | float(0) | round(1) }}"
+      - name: "MG Charging Daily Cost"
+        unique_id: mg_charging_daily_cost
+        unit_of_measurement: "€"
+        state_class: measurement
+        icon: mdi:currency-eur
+        state: "{{ trigger.event.data.cost | default(0) | float(0) | round(2) }}"
+      - name: "MG Charging Daily Grid Charge"
+        unique_id: mg_charging_daily_grid_kwh
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: measurement
+        icon: mdi:transmission-tower
+        state: "{{ trigger.event.data.grid_kwh | default(0) | float(0) | round(2) }}"
+      - name: "MG Charging Daily Solar Charge"
+        unique_id: mg_charging_daily_solar_kwh
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: measurement
+        icon: mdi:solar-power
+        state: "{{ trigger.event.data.solar_kwh | default(0) | float(0) | round(2) }}"
 
   - trigger:
       - trigger: event
@@ -396,14 +928,138 @@ template:
       - name: "MG Charging Cache Status"
         unique_id: mg_charging_cache_status
         device_class: timestamp
-        icon: mdi:cloud-sync-outline
+        icon: >-
+          {{ 'mdi:cloud-alert-outline' if trigger.event.data.result | default('') == 'Error' else 'mdi:cloud-sync-outline' }}
         state: "{{ trigger.event.data.checked_at }}"
         attributes:
           result: "{{ trigger.event.data.result | default('unknown') }}"
-          cache_status_time: "{{ trigger.event.data.cache_status_time | default(none) }}"
-          cache_charging: "{{ trigger.event.data.cache_charging | default(false) }}"
-          cache_soc: "{{ trigger.event.data.cache_soc | default(none) }}"
+          error_reason: >-
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ none if ok else (trigger.event.data.error | default('Unknown error', true)) }}
+          cache_status_time: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ trigger.event.data.cache_status_time if ok else prev.get('cache_status_time', none) }}
+          cache_charging: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ (trigger.event.data.cache_charging | default(false)) if ok else prev.get('cache_charging', false) }}
+          cache_soc: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ trigger.event.data.cache_soc if ok else prev.get('cache_soc', none) }}
           refreshed: "{{ trigger.event.data.refreshed | default(false) }}"
+          last_success_at: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ trigger.event.data.checked_at if ok else prev.get('last_success_at', none) }}
+          last_success_result: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ trigger.event.data.result if ok else prev.get('last_success_result', none) }}
+          last_error: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ prev.get('last_error', none) if ok else (trigger.event.data.error | default('Unknown error', true)) }}
+          last_error_at: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ prev.get('last_error_at', none) if ok else trigger.event.data.checked_at }}
+          total_checks: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {{ (prev.get('total_checks', 0) | int(0)) + 1 }}
+          error_count: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ (prev.get('error_count', 0) | int(0)) + (0 if ok else 1) }}
+          consecutive_errors: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {{ 0 if ok else ((prev.get('consecutive_errors', 0) | int(0)) + 1) }}
+          errors_24h: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {% set now_ts = as_timestamp(trigger.event.data.checked_at, now().timestamp()) | int %}
+            {% set cutoff = now_ts - 86400 %}
+            {% set old = prev.get('error_timestamps') or [] %}
+            {% set ns = namespace(cnt=0 if ok else 1) %}
+            {% for t in old %}
+              {% if (t | int(0)) >= cutoff %}
+                {% set ns.cnt = ns.cnt + 1 %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.cnt }}
+          checks_24h: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set now_ts = as_timestamp(trigger.event.data.checked_at, now().timestamp()) | int %}
+            {% set cutoff = now_ts - 86400 %}
+            {% set old = prev.get('check_timestamps') or [] %}
+            {% set ns = namespace(cnt=1) %}
+            {% for t in old %}
+              {% if (t | int(0)) >= cutoff %}
+                {% set ns.cnt = ns.cnt + 1 %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.cnt }}
+          error_timestamps: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {% set now_ts = as_timestamp(trigger.event.data.checked_at, now().timestamp()) | int %}
+            {% set cutoff = now_ts - 86400 %}
+            {% set old = prev.get('error_timestamps') or [] %}
+            {% set ns = namespace(keep=[] if ok else [now_ts]) %}
+            {% for t in old %}
+              {% if (t | int(0)) >= cutoff %}
+                {% set ns.keep = ns.keep + [t | int] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.keep[:200] }}
+          check_timestamps: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set now_ts = as_timestamp(trigger.event.data.checked_at, now().timestamp()) | int %}
+            {% set cutoff = now_ts - 86400 %}
+            {% set old = prev.get('check_timestamps') or [] %}
+            {% set ns = namespace(keep=[now_ts]) %}
+            {% for t in old %}
+              {% if (t | int(0)) >= cutoff %}
+                {% set ns.keep = ns.keep + [t | int] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.keep[:200] }}
+          recent_errors: >-
+            {% set prev = this.attributes if (this is defined and this.attributes is defined) else {} %}
+            {% set ok = trigger.event.data.ok | default(trigger.event.data.result | default('') != 'Error') %}
+            {% set old = prev.get('recent_errors') or [] %}
+            {% if ok %}
+              {{ old }}
+            {% else %}
+              {% set at_str = as_timestamp(trigger.event.data.checked_at, now().timestamp()) | timestamp_custom('%d.%m %H:%M', true) %}
+              {% set entry = {
+                'at': at_str,
+                'err': (trigger.event.data.error | default('Unknown error', true)) | string | truncate(140, true, '...')
+              } %}
+              {{ ([entry] + old)[:10] }}
+            {% endif %}
+
+  - trigger:
+      - trigger: event
+        event_type: mg_charging_full_charge_updated
+    sensor:
+      - name: "MG Charging Last Full Charge"
+        unique_id: mg_charging_last_full_charge
+        device_class: timestamp
+        icon: mdi:battery-check
+        state: "{{ trigger.event.data.last_balanced_at | default(none) }}"
+        attributes:
+          last_balanced_at: "{{ trigger.event.data.last_balanced_at | default(none) }}"
+          last_balanced_minutes: "{{ trigger.event.data.last_balanced_minutes | default(none) }}"
+          last_100_at: "{{ trigger.event.data.last_100_at | default(none) }}"
+          last_100_status: "{{ trigger.event.data.last_100_status | default('none') }}"
+          last_100_minutes: "{{ trigger.event.data.last_100_minutes | default(0) }}"
+          last_100_required: "{{ trigger.event.data.last_100_required | default(20) }}"
+          balance_reason: "{{ trigger.event.data.balance_reason | default(none) }}"
+          pending_hit_at: "{{ trigger.event.data.pending_hit_at | default(none) }}"
+          pending_balanced: "{{ trigger.event.data.pending_balanced | default(false) }}"
 
   - trigger:
       - trigger: state
@@ -414,6 +1070,9 @@ template:
           - unknown
           - unavailable
         id: change
+      - trigger: event
+        event_type: mg_charging_bms_logged
+        id: bms
       - trigger: homeassistant
         event: start
         id: init
@@ -426,7 +1085,7 @@ template:
         icon: mdi:script-text-outline
         state: >-
           {% set prev_s = this.state if (this is defined and this.state is defined and this.state not in ['unknown', 'unavailable', '']) else '' %}
-          {% if trigger.id == 'change' %}
+          {% if trigger.id in ['change', 'bms'] %}
             {{ now().strftime('%d.%m %H:%M') }}
           {% else %}
             {{ prev_s if prev_s != '' else now().strftime('%d.%m %H:%M') }}
@@ -434,7 +1093,22 @@ template:
         attributes:
           entries: >-
             {% set prev = (this.attributes.get('entries') or []) if (this is defined and this.attributes is defined) else [] %}
-            {% if trigger.id == 'change' and trigger.to_state is not none %}
+            {% if trigger.id == 'bms' %}
+              {% set ok_b = trigger.event.data.balanced | default(false) %}
+              {% set mins = trigger.event.data.minutes | default(0) | int(0) %}
+              {% set req = trigger.event.data.required | default(20) | int(20) %}
+              {% set why = trigger.event.data.reason | default('time_held') %}
+              {% set entry = {
+                'eid': 'sensor.mg_charging_last_full_charge',
+                'raw': 'balanced' if ok_b else 'insufficient',
+                'date': now().strftime('%d.%m.%Y'),
+                'time': now().strftime('%H:%M:%S'),
+                'ico': '✅' if ok_b else '⚠️',
+                'label': 'BMS 100% Balance',
+                'val': (('Car auto-finished (' ~ mins ~ ' min at 100%)') if (ok_b and why == 'auto_finish') else (('Balanced (' ~ mins ~ ' min at 100%)') if ok_b else ('Interrupted before auto-finish (' ~ mins ~ '/' ~ req ~ ' min)')))
+              } %}
+              {{ ([entry] + prev)[:30] }}
+            {% elif trigger.id == 'change' and trigger.to_state is not none %}
               {% set eid = trigger.entity_id %}
               {% set st = trigger.to_state.state %}
               {% set last_for_eid = prev | selectattr('eid', 'defined') | selectattr('eid', 'equalto', eid) | list %}
@@ -445,6 +1119,18 @@ template:
                 {% set is_chg_ent = eid == 'switch.YOUR_MG_PREFIX_charging' %}
                 {% set soc_raw = states('sensor.YOUR_MG_PREFIX_state_of_charge') %}
                 {% set soc_txt = (' (' ~ (soc_raw | float | round(0) | int) ~ '%)') if is_number(soc_raw) else '' %}
+                {% set s_grid = states('input_number.mg_charging_session_grid_kwh') | float(0) %}
+                {% set s_solar = states('input_number.mg_charging_session_solar_kwh') | float(0) %}
+                {% set s_cost = states('input_number.mg_charging_session_cost') | float(0) %}
+                {% set s_tot = (s_grid + s_solar) | round(2) %}
+                {% set cost_txt = '' %}
+                {% if is_chg_ent and st == 'off' and s_tot > 0.05 %}
+                  {% if s_solar > 0.05 %}
+                    {% set cost_txt = ' · ' ~ ('%.1f' | format(s_tot)) ~ ' kWh · ' ~ ('%.2f' | format(s_cost)) ~ ' € (' ~ ('%.1f' | format(s_grid)) ~ ' Grid / ' ~ ('%.1f' | format(s_solar)) ~ ' ☀️)' %}
+                  {% else %}
+                    {% set cost_txt = ' · ' ~ ('%.1f' | format(s_tot)) ~ ' kWh · ' ~ ('%.2f' | format(s_cost)) ~ ' €' %}
+                  {% endif %}
+                {% endif %}
                 {% set entry = {
                   'eid': eid,
                   'raw': st,
@@ -452,7 +1138,7 @@ template:
                   'time': now().strftime('%H:%M:%S'),
                   'ico': ('⚡' if st == 'on' else '⏹️') if is_chg_ent else ('🔌' if st == 'on' else '🔓'),
                   'label': ('Charging' if is_chg_ent else 'Charging Cable'),
-                  'val': (('On' if st == 'on' else 'Off') ~ soc_txt) if is_chg_ent else ('Plugged in' if st == 'on' else 'Unplugged')
+                  'val': ((('On' if st == 'on' else 'Off') ~ soc_txt ~ cost_txt) if is_chg_ent else ('Plugged in' if st == 'on' else 'Unplugged'))
                 } %}
                 {{ ([entry] + prev)[:30] }}
               {% endif %}
@@ -1088,6 +1774,8 @@ automation:
       - condition: state
         entity_id: input_boolean.mg_charge_full_100
         state: "off"
+      - condition: template
+        value_template: "{{ states('input_number.mg_charge_limit') | float(80) < 100 }}"
     actions:
       - action: script.mg_smart_charging_stop_charging
         data:
@@ -1110,6 +1798,7 @@ automation:
           - input_boolean.mg_charge_full_100
           - sensor.YOUR_MG_PREFIX_state_of_charge
           - sensor.YOUR_MG_PREFIX_charging_power
+          - sensor.mg_charging_estimated_minutes
     conditions:
       - condition: state
         entity_id: switch.YOUR_MG_PREFIX_charging
@@ -1120,18 +1809,19 @@ automation:
           entity_id: input_datetime.mg_expected_finish_time
         data:
           timestamp: >-
-            {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
-            {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
-            {% set target_soc = states('input_number.mg_charge_limit') | float(80) %}
-            {% set full = is_state('input_boolean.mg_charge_full_100', 'on') %}
-            {% set goal = 100 if full else target_soc %}
-            {% set net_demand = [0, cap * (goal - soc) / 100] | max %}
-            {% set live_kw = states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) %}
-            {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
-            {% set default_kw = raw_default if raw_default > 0.5 else 8.8 %}
-            {% set power_kw = live_kw if live_kw > 0.5 else default_kw %}
-            {% set total_min = ((net_demand / power_kw) * 60) | round(0) | int %}
-            {{ as_timestamp(now()) + (total_min * 60) }}
+            {% set est = states('sensor.mg_charging_estimated_minutes') %}
+            {% if is_number(est) %}
+              {{ as_timestamp(now()) + ((est | int(0)) * 60) }}
+            {% else %}
+              {% set cap = states('sensor.YOUR_MG_PREFIX_total_battery_capacity') | float(41.7) %}
+              {% set soc = states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) %}
+              {% set full = is_state('input_boolean.mg_charge_full_100', 'on') %}
+              {% set goal = 100 if full else (states('input_number.mg_charge_limit') | float(80)) %}
+              {% set net_demand = [0, cap * (goal - soc) / 100] | max %}
+              {% set raw_default = states('input_number.mg_default_charging_power') | float(7.5) %}
+              {% set default_kw = raw_default if raw_default > 0.5 else 8.8 %}
+              {{ as_timestamp(now()) + (((net_demand / default_kw) * 60) | round(0) | int * 60) }}
+            {% endif %}
     mode: single
 
   - id: mg_smart_charging_stale_finish_fallback
@@ -1249,7 +1939,9 @@ automation:
           - delay:
               seconds: 15
       - variables:
-          car_vin: "{{ states('sensor.YOUR_MG_PREFIX_vin') | trim }}"
+          vin_full: "{{ state_attr('sensor.YOUR_MG_PREFIX_vin', 'vin_full') | default('', true) | trim }}"
+          vin_state: "{{ states('sensor.YOUR_MG_PREFIX_vin') | trim }}"
+          car_vin: "{{ vin_full if vin_full not in ['', 'unknown', 'unavailable', 'none'] else (vin_state if (vin_state not in ['', 'unknown', 'unavailable', 'none'] and '*' not in vin_state) else '') }}"
       - if:
           - condition: template
             value_template: "{{ car_vin not in ['', 'unknown', 'unavailable', 'none'] }}"
@@ -1264,7 +1956,19 @@ automation:
             continue_on_error: true
             response_variable: cached_resp
       - variables:
-          ok: "{{ cached_resp is defined and cached_resp is mapping and cached_resp.get('error') is none }}"
+          ok: "{{ cached_resp is defined and cached_resp is mapping and cached_resp.get('error') in [none, ''] }}"
+          error_msg: >-
+            {% if ok %}
+              {{ none }}
+            {% elif cached_resp is not defined %}
+              Service call failed (no response)
+            {% elif cached_resp is not mapping %}
+              Unexpected response ({{ cached_resp | string | truncate(120, true, '...') }})
+            {% elif (cached_resp.get('error') | string | trim) != '' %}
+              {{ cached_resp.get('error') | string | trim | truncate(160, true, '...') }}
+            {% else %}
+              Unknown error
+            {% endif %}
           fields: "{{ cached_resp.get('fields', {}) if ok and cached_resp.get('fields') is mapping else {} }}"
           chg_flag: "{{ fields.get('extendedData2') }}"
           ext_soc: "{{ fields.get('extendedData1') }}"
@@ -1292,11 +1996,22 @@ automation:
       - event: mg_charging_cache_checked
         event_data:
           checked_at: "{{ now().isoformat() }}"
+          ok: "{{ ok }}"
           result: "{{ cache_result }}"
+          error: "{{ error_msg }}"
           cache_status_time: "{{ cached_resp.get('status_time') if ok else none }}"
           cache_charging: "{{ (chg_flag | int == 1) if (ok and chg_flag is not boolean and is_number(chg_flag)) else false }}"
           cache_soc: "{{ (ext_soc | float) if (ok and ext_soc is not boolean and is_number(ext_soc)) else none }}"
           refreshed: "{{ should_refresh }}"
+      - if:
+          - condition: template
+            value_template: "{{ not ok }}"
+        then:
+          - action: system_log.write
+            data:
+              level: warning
+              logger: mg_smart_charging.cache_check
+              message: "SAIC cache check failed: {{ error_msg }}"
       - if:
           - condition: template
             value_template: "{{ should_refresh }}"
@@ -1417,6 +2132,61 @@ automation:
                           entity_id: input_number.mg_charging_last_battery_energy_kwh
                         data:
                           value: "{{ e_cur }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ is_number(states('sensor.YOUR_MG_PREFIX_state_of_charge')) and (states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0)) >= 1 }}"
+                        then:
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_today_charge_soc
+                            data:
+                              value: "{{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) | round(0) | int }}"
+                      - variables:
+                          wb_eid: "{{ states('input_text.mg_charging_wallbox_energy_sensor') | trim }}"
+                          has_wb: "{{ wb_eid not in ['', 'unknown', 'unavailable'] and is_number(states(wb_eid)) }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ not has_wb }}"
+                        then:
+                          - variables:
+                              step_wall: "{{ (delta_e | float / 0.91) | round(3) }}"
+                              sol_pct: "{{ states('sensor.mg_charging_session_solar_avg') | float(0) }}"
+                              step_sol: "{{ (step_wall | float * sol_pct / 100.0) | round(3) }}"
+                              step_grd: "{{ [0.0, (step_wall | float - step_sol | float)] | max | round(3) }}"
+                              g_price: "{{ states('sensor.mg_charging_active_grid_price') | float(0.30) }}"
+                              s_price: "{{ states('input_number.mg_charging_solar_price') | float(0.0) }}"
+                              step_cost: "{{ (step_grd | float * g_price + step_sol | float * s_price) | round(4) }}"
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_session_grid_kwh
+                            data:
+                              value: "{{ (states('input_number.mg_charging_session_grid_kwh') | float(0) + step_grd | float) | round(2) }}"
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_session_solar_kwh
+                            data:
+                              value: "{{ (states('input_number.mg_charging_session_solar_kwh') | float(0) + step_sol | float) | round(2) }}"
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_session_cost
+                            data:
+                              value: "{{ (states('input_number.mg_charging_session_cost') | float(0) + step_cost | float) | round(2) }}"
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_today_grid_kwh
+                            data:
+                              value: "{{ (states('input_number.mg_charging_today_grid_kwh') | float(0) + step_grd | float) | round(2) }}"
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_today_solar_kwh
+                            data:
+                              value: "{{ (states('input_number.mg_charging_today_solar_kwh') | float(0) + step_sol | float) | round(2) }}"
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_today_cost
+                            data:
+                              value: "{{ (states('input_number.mg_charging_today_cost') | float(0) + step_cost | float) | round(2) }}"
+                          - event: mg_charging_cost_step_consumed
                     else:
                       - if:
                           - condition: template
@@ -1455,6 +2225,26 @@ automation:
           - action: input_number.set_value
             target:
               entity_id: input_number.mg_charging_today_charged_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_grid_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_solar_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_cost
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_charge_soc
             data:
               value: 0
       - if:
@@ -1625,6 +2415,12 @@ automation:
                   today_pre_bat=none,
                   today_pre_grid=none,
                   today_temp=avg_temp | float,
+                  today_bms=false,
+                  today_charged=0.0,
+                  today_grid=0.0,
+                  today_solar=0.0,
+                  today_cost=0.0,
+                  today_charge_soc=0,
                   m_km=0,
                   m_kwh=0.0,
                   m_pre=0.0,
@@ -1632,6 +2428,7 @@ automation:
                   m_pre_grid=0.0,
                   m_temp_sum=0.0,
                   m_days=0,
+                  m_bms=0,
                   stop_legacy=false
                 ) %}
                 {% for item in hist30 %}
@@ -1659,6 +2456,12 @@ automation:
                     {% set ns.today_pre_bat = item.get('preheat_battery') %}
                     {% set ns.today_pre_grid = item.get('preheat_grid') %}
                     {% set ns.today_temp = item.get('temp', avg_temp) | float(avg_temp) %}
+                    {% set ns.today_bms = item.get('bms') | default(false, true) | bool(false) %}
+                    {% set ns.today_charged = item.get('charged_kwh', 0) | float(0) %}
+                    {% set ns.today_grid = item.get('grid_kwh', 0) | float(0) %}
+                    {% set ns.today_solar = item.get('solar_kwh', 0) | float(0) %}
+                    {% set ns.today_cost = item.get('cost', 0) | float(0) %}
+                    {% set ns.today_charge_soc = item.get('charge_soc', 0) | int(0) %}
                   {% endif %}
                   {% if in_month %}
                     {% set ns.m_km = ns.m_km + (item.get('km', 0) | int(0)) %}
@@ -1685,6 +2488,9 @@ automation:
                     {% endif %}
                     {% set ns.m_temp_sum = ns.m_temp_sum + (item.get('temp', avg_temp) | float(avg_temp)) %}
                     {% set ns.m_days = ns.m_days + 1 %}
+                    {% if not is_this_day and (item.get('bms') | default(false, true) | bool(false)) %}
+                      {% set ns.m_bms = ns.m_bms + 1 %}
+                    {% endif %}
                   {% endif %}
                 {% endfor %}
                 {{ {
@@ -1695,13 +2501,20 @@ automation:
                   'today_pre_bat': ns.today_pre_bat,
                   'today_pre_grid': ns.today_pre_grid,
                   'today_temp': ns.today_temp | round(1),
+                  'today_bms': ns.today_bms,
+                  'today_charged': ns.today_charged | round(2),
+                  'today_grid': ns.today_grid | round(2),
+                  'today_solar': ns.today_solar | round(2),
+                  'today_cost': ns.today_cost | round(2),
+                  'today_charge_soc': ns.today_charge_soc,
                   'm_km': ns.m_km,
                   'm_kwh': ns.m_kwh | round(2),
                   'm_pre': ns.m_pre | round(2),
                   'm_pre_bat': ns.m_pre_bat | round(2),
                   'm_pre_grid': ns.m_pre_grid | round(2),
                   'm_temp_sum': ns.m_temp_sum | round(1),
-                  'm_days': ns.m_days
+                  'm_days': ns.m_days,
+                  'm_bms': ns.m_bms
                 } }}
               is_same_day: "{{ last_recorded_date == target_date and hist30_summary.found_today }}"
               km_delta: "{{ [0, (km_now | float - km_prev | float)] | max | round(0) | int }}"
@@ -1797,6 +2610,23 @@ automation:
               cur_m_pre_grid: "{{ states('input_number.mg_charging_month_preheat_grid_kwh') | float(0) }}"
               cur_m_temp_sum: "{{ states('input_number.mg_charging_month_temp_sum') | float(0) }}"
               cur_m_days: "{{ states('input_number.mg_charging_month_days') | int(0) }}"
+              cur_m_grid_kwh: "{{ states('input_number.mg_charging_month_grid_kwh') | float(0) }}"
+              cur_m_solar_kwh: "{{ states('input_number.mg_charging_month_solar_kwh') | float(0) }}"
+              cur_m_cost: "{{ states('input_number.mg_charging_month_cost') | float(0) }}"
+              raw_t_grid: "{{ states('input_number.mg_charging_today_grid_kwh') | float(0) }}"
+              raw_t_solar: "{{ states('input_number.mg_charging_today_solar_kwh') | float(0) }}"
+              raw_t_cost: "{{ states('input_number.mg_charging_today_cost') | float(0) }}"
+              unbilled_bat: "{{ [0.0, (charged_today | float) - ((raw_t_grid | float + raw_t_solar | float) * 0.91)] | max }}"
+              unbilled_wall: "{{ (unbilled_bat | float / 0.91) | round(2) if (unbilled_bat | float) > 0.1 else 0.0 }}"
+              live_sol_pct: "{{ states('sensor.mg_charging_live_solar_share') | float(0) }}"
+              live_g_price: "{{ states('sensor.mg_charging_active_grid_price') | float(0.30) }}"
+              live_s_price: "{{ states('input_number.mg_charging_solar_price') | float(0.0) }}"
+              add_solar: "{{ (unbilled_wall | float * live_sol_pct | float / 100.0) | round(2) }}"
+              add_grid: "{{ [0.0, (unbilled_wall | float - add_solar | float)] | max | round(2) }}"
+              add_cost: "{{ (add_grid | float * live_g_price | float + add_solar | float * live_s_price | float) | round(2) }}"
+              grid_today: "{{ (raw_t_grid | float + add_grid | float) | round(2) }}"
+              solar_today: "{{ (raw_t_solar | float + add_solar | float) | round(2) }}"
+              cost_today: "{{ (raw_t_cost | float + add_cost | float) | round(2) }}"
               use_hist_base: >-
                 {{ stored_month != cur_month or
                    (cur_m_days | int) < (hist30_summary.m_days | int) or
@@ -1810,6 +2640,9 @@ automation:
               base_pre_grid: "{{ (hist30_summary.m_pre_grid if need_split_hist_seed else cur_m_pre_grid) | float }}"
               base_temp_sum: "{{ (hist30_summary.m_temp_sum if use_hist_base else cur_m_temp_sum) | float }}"
               base_days: "{{ (hist30_summary.m_days if use_hist_base else cur_m_days) | int }}"
+              base_grid_kwh: "{{ 0.0 if stored_month != cur_month else (cur_m_grid_kwh | float) }}"
+              base_solar_kwh: "{{ 0.0 if stored_month != cur_month else (cur_m_solar_kwh | float) }}"
+              base_cost: "{{ 0.0 if stored_month != cur_month else (cur_m_cost | float) }}"
               m_km: "{{ (base_km | float + km_delta | float) | round(0) | int }}"
               m_kwh: "{{ (base_kwh | float + kwh_delta | float) | round(2) }}"
               m_pre: "{{ (base_pre | float + (preheat_delta | float(0) if preheat_delta is not none else 0)) | round(2) }}"
@@ -1821,6 +2654,33 @@ automation:
               m_days: "{{ base_days | int + (0 if is_same_day else 1) }}"
               m_temp: "{{ (m_temp_sum | float / ([1, m_days | int] | max)) | round(1) }}"
               m_kwh100: "{{ ((m_kwh | float / m_km | float) * 100) | round(1) if m_km | float >= 1 else none }}"
+              m_grid_kwh: "{{ (base_grid_kwh | float + grid_today | float) | round(2) }}"
+              m_solar_kwh: "{{ (base_solar_kwh | float + solar_today | float) | round(2) }}"
+              m_cost: "{{ (base_cost | float + cost_today | float) | round(2) }}"
+              bms_ent: "{{ 'sensor.mg_charging_last_full_charge' if states.sensor.mg_charging_last_full_charge is not none else 'sensor.mg_charging_last_full_100_charge' }}"
+              bms_bal_at: "{{ state_attr(bms_ent, 'last_balanced_at') }}"
+              bms_bal_ts: "{{ as_timestamp(bms_bal_at, 0) }}"
+              bms_bal_date: "{{ (bms_bal_ts | timestamp_custom('%Y-%m-%d', true)) if (bms_bal_ts | float(0)) > 0 else '' }}"
+              bms_today: "{{ (bms_bal_date == target_date) or (is_same_day and (hist30_summary.today_bms | default(false, true) | bool(false))) }}"
+              m_bms_count: "{{ (hist30_summary.m_bms | int(0)) + (1 if bms_today else 0) }}"
+              daily_charged_kwh: "{{ ((hist30_summary.today_charged | float(0) if is_same_day else 0.0) + (charged_today | float(0))) | round(2) }}"
+              daily_grid_kwh: "{{ ((hist30_summary.today_grid | float(0) if is_same_day else 0.0) + (grid_today | float(0))) | round(2) }}"
+              daily_solar_kwh: "{{ ((hist30_summary.today_solar | float(0) if is_same_day else 0.0) + (solar_today | float(0))) | round(2) }}"
+              daily_cost: "{{ ((hist30_summary.today_cost | float(0) if is_same_day else 0.0) + (cost_today | float(0))) | round(2) }}"
+              raw_t_soc: "{{ states('input_number.mg_charging_today_charge_soc') | int(0) }}"
+              cur_soc_i: "{{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) | round(0) | int }}"
+              daily_charge_soc: >-
+                {% if bms_today %}
+                  100
+                {% elif (raw_t_soc | int(0)) > 0 %}
+                  {{ raw_t_soc | int }}
+                {% elif is_same_day and (hist30_summary.today_charge_soc | int(0)) > 0 %}
+                  {{ hist30_summary.today_charge_soc | int }}
+                {% elif (daily_charged_kwh | float(0)) > 0.1 or (daily_grid_kwh | float(0) + daily_solar_kwh | float(0)) > 0.1 %}
+                  {{ cur_soc_i if (cur_soc_i | int(0)) > 0 else none }}
+                {% else %}
+                  {{ none }}
+                {% endif %}
           - if:
               - condition: template
                 value_template: "{{ kwh100_today is not none }}"
@@ -1842,6 +2702,12 @@ automation:
               preheat_battery: "{{ preheat_bat_today }}"
               preheat_grid: "{{ preheat_grid_today }}"
               temp: "{{ avg_temp }}"
+              charged_kwh: "{{ daily_charged_kwh }}"
+              grid_kwh: "{{ daily_grid_kwh }}"
+              solar_kwh: "{{ daily_solar_kwh }}"
+              cost: "{{ daily_cost }}"
+              bms: "{{ bms_today }}"
+              charge_soc: "{{ daily_charge_soc }}"
           - action: input_text.set_value
             target:
               entity_id: input_text.mg_charging_current_month
@@ -1887,6 +2753,21 @@ automation:
               entity_id: input_number.mg_charging_month_days
             data:
               value: "{{ m_days }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_month_grid_kwh
+            data:
+              value: "{{ m_grid_kwh }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_month_solar_kwh
+            data:
+              value: "{{ m_solar_kwh }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_month_cost
+            data:
+              value: "{{ m_cost }}"
           - event: mg_charging_monthly_updated
             event_data:
               m: "{{ cur_month }}"
@@ -1897,6 +2778,10 @@ automation:
               preheat_battery: "{{ m_pre_bat if (has_preheat_split or (m_pre_grid | float(0)) > 0) else none }}"
               preheat_grid: "{{ m_pre_grid if (has_preheat_split or (m_pre_grid | float(0)) > 0) else none }}"
               temp: "{{ m_temp }}"
+              grid_kwh: "{{ m_grid_kwh }}"
+              solar_kwh: "{{ m_solar_kwh }}"
+              cost: "{{ m_cost }}"
+              bms_count: "{{ m_bms_count }}"
       - if:
           - condition: template
             value_template: "{{ e_now | float >= 0 and km_now | float >= 0 }}"
@@ -1924,6 +2809,26 @@ automation:
           - action: input_number.set_value
             target:
               entity_id: input_number.mg_charging_today_charged_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_grid_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_solar_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_cost
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_charge_soc
             data:
               value: 0
           - if:
@@ -1955,6 +2860,708 @@ automation:
                   value: "{{ preheat_grid_now | float | round(2) }}"
     mode: single
 
+  - id: mg_smart_charging_track_costs
+    alias: "MG Smart Charging: Track session costs & optional wallbox meter"
+    description: >-
+      Resets session cost counters when charging starts and tracks optional wallbox
+      kWh energy meters every minute while charging (splitting grid vs. solar cost).
+    triggers:
+      - trigger: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        to: "on"
+        id: start
+      - trigger: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        to: "off"
+        id: stop
+      - trigger: time_pattern
+        minutes: "/1"
+        id: tick
+    actions:
+      - variables:
+          wb_eid: "{{ states('input_text.mg_charging_wallbox_energy_sensor') | trim }}"
+          wb_raw: "{{ states(wb_eid) if wb_eid not in ['', 'unknown', 'unavailable'] else '' }}"
+          has_wb: "{{ is_number(wb_raw) and (wb_raw | float(-1)) >= 0 }}"
+          wb_cur: "{{ wb_raw | float(0) | round(3) if has_wb else -1 }}"
+          wb_last: "{{ states('input_number.mg_charging_last_wallbox_energy_kwh') | float(-1) }}"
+          is_chg: "{{ is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) }}"
+      - if:
+          - condition: trigger
+            id: start
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_session_grid_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_session_solar_kwh
+            data:
+              value: 0
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_session_cost
+            data:
+              value: 0
+          - if:
+              - condition: template
+                value_template: "{{ has_wb }}"
+            then:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.mg_charging_last_wallbox_energy_kwh
+                data:
+                  value: "{{ wb_cur }}"
+        else:
+          - if:
+              - condition: template
+                value_template: "{{ has_wb and (is_chg or trigger.id == 'stop') }}"
+            then:
+              - if:
+                  - condition: template
+                    value_template: "{{ wb_last < 0 }}"
+                then:
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.mg_charging_last_wallbox_energy_kwh
+                    data:
+                      value: "{{ wb_cur }}"
+                else:
+                  - variables:
+                      d_wb: "{{ (wb_cur | float - wb_last | float) | round(3) }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ d_wb | float > 0.005 and d_wb | float < 100 }}"
+                    then:
+                      - variables:
+                          sol_pct: "{{ states('sensor.mg_charging_live_solar_share') | float(0) }}"
+                          step_sol: "{{ (d_wb | float * sol_pct / 100.0) | round(3) }}"
+                          step_grd: "{{ [0.0, (d_wb | float - step_sol | float)] | max | round(3) }}"
+                          g_price: "{{ states('sensor.mg_charging_active_grid_price') | float(0.30) }}"
+                          s_price: "{{ states('input_number.mg_charging_solar_price') | float(0.0) }}"
+                          step_cost: "{{ (step_grd | float * g_price + step_sol | float * s_price) | round(4) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_session_grid_kwh
+                        data:
+                          value: "{{ (states('input_number.mg_charging_session_grid_kwh') | float(0) + step_grd | float) | round(2) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_session_solar_kwh
+                        data:
+                          value: "{{ (states('input_number.mg_charging_session_solar_kwh') | float(0) + step_sol | float) | round(2) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_session_cost
+                        data:
+                          value: "{{ (states('input_number.mg_charging_session_cost') | float(0) + step_cost | float) | round(2) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_today_grid_kwh
+                        data:
+                          value: "{{ (states('input_number.mg_charging_today_grid_kwh') | float(0) + step_grd | float) | round(2) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_today_solar_kwh
+                        data:
+                          value: "{{ (states('input_number.mg_charging_today_solar_kwh') | float(0) + step_sol | float) | round(2) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_today_cost
+                        data:
+                          value: "{{ (states('input_number.mg_charging_today_cost') | float(0) + step_cost | float) | round(2) }}"
+                      - action: input_number.set_value
+                        target:
+                          entity_id: input_number.mg_charging_last_wallbox_energy_kwh
+                        data:
+                          value: "{{ wb_cur }}"
+                    else:
+                      - if:
+                          - condition: template
+                            value_template: "{{ d_wb | float < 0 }}"
+                        then:
+                          - action: input_number.set_value
+                            target:
+                              entity_id: input_number.mg_charging_last_wallbox_energy_kwh
+                            data:
+                              value: "{{ wb_cur }}"
+      - if:
+          - condition: template
+            value_template: "{{ trigger.id == 'stop' and is_number(states('sensor.YOUR_MG_PREFIX_state_of_charge')) and (states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0)) >= 1 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mg_charging_today_charge_soc
+            data:
+              value: "{{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(0) | round(0) | int }}"
+    mode: single
+
+  - id: mg_smart_charging_sync_pool
+    alias: "MG Smart Charging: Sync dashboard pool, 20y monthly archive & unlimited CSV"
+    description: >-
+      Maintains 370 days of dashboard working data (pool_1..2), 20 years (240 months)
+      of compact monthly archive rows, and persists every day indefinitely to
+      mg_charging_history.csv (auto-migrating existing history on startup/reload).
+    triggers:
+      - trigger: event
+        event_type: mg_charging_daily_recorded
+        id: daily
+      - trigger: event
+        event_type: mg_charging_monthly_updated
+        id: monthly
+      - trigger: event
+        event_type: mg_charging_full_charge_updated
+        id: bms
+      - trigger: homeassistant
+        event: start
+        id: migrate
+      - trigger: event
+        event_type: automation_reloaded
+        id: migrate
+      - trigger: event
+        event_type: event_template_reloaded
+        id: migrate
+    actions:
+      - if:
+          - condition: trigger
+            id: migrate
+        then:
+          - delay:
+              seconds: 15
+      - if:
+          - condition: template
+            value_template: "{{ trigger.id in ['daily', 'migrate'] }}"
+        then:
+          - variables:
+              merged: >-
+                {% set existing = (state_attr('sensor.mg_charging_pool_1', 'rows') or state_attr('sensor.mg_charging_data_pool_1', 'rows') or [])
+                                + (state_attr('sensor.mg_charging_pool_2', 'rows') or state_attr('sensor.mg_charging_data_pool_2', 'rows') or []) %}
+                {% set hist30 = state_attr('sensor.mg_charging_30d_history', 'history') or [] %}
+                {% set ns = namespace(rows=[], seen=[], changed=false, csv_rows=[]) %}
+                {% if trigger.id == 'daily' and trigger.event is defined and trigger.event.data is defined %}
+                  {% set dt_s = trigger.event.data.date | default('', true) | string %}
+                  {% set d_int = dt_s.replace('-', '') | int(0) if (dt_s | length == 10 and dt_s[4] == '-') else 0 %}
+                  {% if d_int > 0 %}
+                    {% set k100 = trigger.event.data.kwh100 %}
+                    {% set pre = trigger.event.data.preheat %}
+                    {% set pbat = trigger.event.data.preheat_battery %}
+                    {% set pgrid = trigger.event.data.preheat_grid %}
+                    {% set bms_flag = 1 if (trigger.event.data.bms | default(false, true) | bool(false)) else 0 %}
+                    {% set chg_k = trigger.event.data.charged_kwh | default(0) | float(0) | round(2) %}
+                    {% set grd_k = trigger.event.data.grid_kwh | default(0) | float(0) | round(2) %}
+                    {% set sol_k = trigger.event.data.solar_kwh | default(0) | float(0) | round(2) %}
+                    {% set cst_v = trigger.event.data.cost | default(0) | float(0) | round(2) %}
+                    {% set csoc = trigger.event.data.charge_soc %}
+                    {% set csoc_v = (csoc | int) if (csoc is not none and is_number(csoc) and (csoc | int) > 0) else none %}
+                    {% set row = [
+                      d_int,
+                      trigger.event.data.km | int(0),
+                      trigger.event.data.kwh | float(0) | round(2),
+                      (k100 | float | round(1)) if (k100 is not none and is_number(k100)) else none,
+                      (pre | float | round(2)) if (pre is not none and is_number(pre)) else none,
+                      (pbat | float | round(2)) if (pbat is not none and is_number(pbat)) else none,
+                      (pgrid | float | round(2)) if (pgrid is not none and is_number(pgrid)) else none,
+                      trigger.event.data.temp | float(0) | round(1),
+                      bms_flag,
+                      chg_k,
+                      grd_k,
+                      sol_k,
+                      cst_v,
+                      csoc_v
+                    ] %}
+                    {% set ns.rows = ns.rows + [row] %}
+                    {% set ns.seen = ns.seen + [d_int] %}
+                    {% set ns.changed = true %}
+                    {% set ns.csv_rows = ns.csv_rows + [[
+                      dt_s,
+                      trigger.event.data.km | int(0),
+                      trigger.event.data.kwh | float(0) | round(2),
+                      (k100 | float | round(1)) if (k100 is not none and is_number(k100)) else none,
+                      (pre | float | round(2)) if (pre is not none and is_number(pre)) else none,
+                      (pbat | float | round(2)) if (pbat is not none and is_number(pbat)) else none,
+                      (pgrid | float | round(2)) if (pgrid is not none and is_number(pgrid)) else none,
+                      trigger.event.data.temp | float(0) | round(1),
+                      chg_k,
+                      grd_k,
+                      sol_k,
+                      cst_v,
+                      bms_flag,
+                      csoc_v
+                    ]] %}
+                  {% endif %}
+                {% endif %}
+                {% for r in existing %}
+                  {% if r is sequence and (r | length) >= 8 %}
+                    {% set rd = r[0] | int(0) %}
+                    {% if rd > 0 and rd not in ns.seen %}
+                      {% set r_pad = (r | list) + ([0] if (r | length) == 8 else []) %}
+                      {% set r_pad = r_pad + ([0, 0, 0, 0, none] if (r_pad | length) == 9 else []) %}
+                      {% set ns.rows = ns.rows + [r_pad[:14]] %}
+                      {% set ns.seen = ns.seen + [rd] %}
+                      {% if trigger.id == 'migrate' %}
+                        {% set rs = rd | string %}
+                        {% set dt_iso = rs[:4] ~ '-' ~ rs[4:6] ~ '-' ~ rs[6:8] %}
+                        {% set ns.csv_rows = ns.csv_rows + [[dt_iso, r_pad[1], r_pad[2], r_pad[3], r_pad[4], r_pad[5], r_pad[6], r_pad[7], r_pad[9], r_pad[10], r_pad[11], r_pad[12], r_pad[8], r_pad[13]]] %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% for item in hist30 %}
+                  {% set dt = item.get('date') | default('', true) | string %}
+                  {% if dt | length == 10 and dt[4] == '-' and dt[7] == '-' %}
+                    {% set d_int = dt.replace('-', '') | int(0) %}
+                    {% set dt_iso = dt %}
+                  {% else %}
+                    {% set d_raw = item.get('d') | default('', true) | string %}
+                    {% if '.' in d_raw %}
+                      {% set parts = d_raw.split('.') %}
+                      {% set dd = parts[0] | int(0) %}
+                      {% set mm = parts[1] | int(0) %}
+                      {% set yr = (now().year - 1) if mm > now().month else now().year %}
+                      {% set d_int = (yr * 10000) + (mm * 100) + dd %}
+                      {% set dt_iso = '%04d-%02d-%02d' | format(yr, mm, dd) %}
+                    {% else %}
+                      {% set d_int = 0 %}
+                      {% set dt_iso = '' %}
+                    {% endif %}
+                  {% endif %}
+                  {% if d_int > 0 and d_int not in ns.seen %}
+                    {% set k100 = item.get('kwh100') %}
+                    {% set pre = item.get('preheat') %}
+                    {% set pbat = item.get('preheat_battery') %}
+                    {% set pgrid = item.get('preheat_grid') %}
+                    {% set bms_flag = 1 if (item.get('bms') | default(false, true) | bool(false)) else 0 %}
+                    {% set chg_k = item.get('charged_kwh', 0) | float(0) | round(2) %}
+                    {% set grd_k = item.get('grid_kwh', 0) | float(0) | round(2) %}
+                    {% set sol_k = item.get('solar_kwh', 0) | float(0) | round(2) %}
+                    {% set cst_v = item.get('cost', 0) | float(0) | round(2) %}
+                    {% set csoc = item.get('charge_soc') %}
+                    {% set csoc_v = (csoc | int) if (csoc is not none and is_number(csoc) and (csoc | int) > 0) else none %}
+                    {% set row = [
+                      d_int,
+                      item.get('km', 0) | int(0),
+                      item.get('kwh', 0) | float(0) | round(2),
+                      (k100 | float | round(1)) if (k100 is not none and is_number(k100)) else none,
+                      (pre | float | round(2)) if (pre is not none and is_number(pre)) else none,
+                      (pbat | float | round(2)) if (pbat is not none and is_number(pbat)) else none,
+                      (pgrid | float | round(2)) if (pgrid is not none and is_number(pgrid)) else none,
+                      item.get('temp', 0) | float(0) | round(1),
+                      bms_flag,
+                      chg_k,
+                      grd_k,
+                      sol_k,
+                      cst_v,
+                      csoc_v
+                    ] %}
+                    {% set ns.rows = ns.rows + [row] %}
+                    {% set ns.seen = ns.seen + [d_int] %}
+                    {% set ns.changed = true %}
+                    {% set ns.csv_rows = ns.csv_rows + [[dt_iso, row[1], row[2], row[3], row[4], row[5], row[6], row[7], chg_k, grd_k, sol_k, cst_v, bms_flag, csoc_v]] %}
+                  {% endif %}
+                {% endfor %}
+                {% set sorted_rows = ns.rows | sort(attribute='0', reverse=true) | list %}
+                {{ {
+                  'changed': ns.changed,
+                  'p1': sorted_rows[:185],
+                  'p2': sorted_rows[185:370],
+                  'csv_rows': ns.csv_rows
+                } }}
+          - if:
+              - condition: template
+                value_template: "{{ merged.changed }}"
+            then:
+              - event: mg_charging_pool_updated
+                event_data:
+                  p1: "{{ merged.p1 }}"
+                  p2: "{{ merged.p2 }}"
+          - if:
+              - condition: template
+                value_template: "{{ (merged.csv_rows | length) > 0 }}"
+            then:
+              - action: shell_command.mg_charging_upsert_csv
+                continue_on_error: true
+                data:
+                  rows_json: "{{ merged.csv_rows | to_json }}"
+      - if:
+          - condition: template
+            value_template: "{{ trigger.id in ['monthly', 'migrate'] }}"
+        then:
+          - variables:
+              m_merged: >-
+                {% set existing = state_attr('sensor.mg_charging_monthly_archive', 'rows') or state_attr('sensor.mg_charging_monthly_archive_20y', 'rows') or [] %}
+                {% set hist12 = state_attr('sensor.mg_charging_12m_history', 'history') or [] %}
+                {% set ns = namespace(rows=[], seen=[], changed=false) %}
+                {% if trigger.id == 'monthly' and trigger.event is defined and trigger.event.data is defined %}
+                  {% set ms = trigger.event.data.m | default('', true) | string %}
+                  {% set m_int = ms.replace('-', '') | int(0) if (ms | length == 7 and ms[4] == '-') else 0 %}
+                  {% if m_int > 0 %}
+                    {% set k100 = trigger.event.data.kwh100 %}
+                    {% set pre = trigger.event.data.preheat %}
+                    {% set pbat = trigger.event.data.preheat_battery %}
+                    {% set pgrid = trigger.event.data.preheat_grid %}
+                    {% set row = [
+                      m_int,
+                      trigger.event.data.km | int(0),
+                      trigger.event.data.kwh | float(0) | round(2),
+                      (k100 | float | round(1)) if (k100 is not none and is_number(k100)) else none,
+                      (pre | float | round(2)) if (pre is not none and is_number(pre)) else none,
+                      (pbat | float | round(2)) if (pbat is not none and is_number(pbat)) else none,
+                      (pgrid | float | round(2)) if (pgrid is not none and is_number(pgrid)) else none,
+                      trigger.event.data.temp | float(0) | round(1),
+                      trigger.event.data.grid_kwh | default(0) | float(0) | round(2),
+                      trigger.event.data.solar_kwh | default(0) | float(0) | round(2),
+                      trigger.event.data.cost | default(0) | float(0) | round(2),
+                      trigger.event.data.bms_count | default(0) | int(0)
+                    ] %}
+                    {% set ns.rows = ns.rows + [row] %}
+                    {% set ns.seen = ns.seen + [m_int] %}
+                    {% set ns.changed = true %}
+                  {% endif %}
+                {% endif %}
+                {% for r in existing %}
+                  {% if r is sequence and (r | length) >= 8 %}
+                    {% set rm = r[0] | int(0) %}
+                    {% if rm > 0 and rm not in ns.seen %}
+                      {% set r_pad = (r | list) + ([0, 0, 0] if (r | length) == 8 else []) %}
+                      {% set r_pad = r_pad + ([0] if (r_pad | length) == 11 else []) %}
+                      {% set ns.rows = ns.rows + [r_pad[:12]] %}
+                      {% set ns.seen = ns.seen + [rm] %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% for item in hist12 %}
+                  {% set ms = item.get('m') | default('', true) | string %}
+                  {% set m_int = ms.replace('-', '') | int(0) if (ms | length == 7 and ms[4] == '-') else 0 %}
+                  {% if m_int > 0 and m_int not in ns.seen %}
+                    {% set k100 = item.get('kwh100') %}
+                    {% set pre = item.get('preheat') %}
+                    {% set pbat = item.get('preheat_battery') %}
+                    {% set pgrid = item.get('preheat_grid') %}
+                    {% set row = [
+                      m_int,
+                      item.get('km', 0) | int(0),
+                      item.get('kwh', 0) | float(0) | round(2),
+                      (k100 | float | round(1)) if (k100 is not none and is_number(k100)) else none,
+                      (pre | float | round(2)) if (pre is not none and is_number(pre)) else none,
+                      (pbat | float | round(2)) if (pbat is not none and is_number(pbat)) else none,
+                      (pgrid | float | round(2)) if (pgrid is not none and is_number(pgrid)) else none,
+                      item.get('temp', 0) | float(0) | round(1),
+                      item.get('grid_kwh', 0) | float(0) | round(2),
+                      item.get('solar_kwh', 0) | float(0) | round(2),
+                      item.get('cost', 0) | float(0) | round(2),
+                      item.get('bms_count', 0) | int(0)
+                    ] %}
+                    {% set ns.rows = ns.rows + [row] %}
+                    {% set ns.seen = ns.seen + [m_int] %}
+                    {% set ns.changed = true %}
+                  {% endif %}
+                {% endfor %}
+                {% set sorted_m = ns.rows | sort(attribute='0', reverse=true) | list %}
+                {{ {'changed': ns.changed, 'rows': sorted_m[:240]} }}
+          - if:
+              - condition: template
+                value_template: "{{ m_merged.changed }}"
+            then:
+              - event: mg_charging_monthly_archive_updated
+                event_data:
+                  rows: "{{ m_merged.rows }}"
+      - if:
+          - condition: template
+            value_template: "{{ trigger.id == 'bms' and trigger.event is defined and trigger.event.data is defined and trigger.event.data.get('last_100_status') == 'balanced' and trigger.event.data.get('last_balanced_at') }}"
+        then:
+          - variables:
+              bms_sync: >-
+                {% set b_ts = as_timestamp(trigger.event.data.get('last_balanced_at'), 0) %}
+                {% set b_iso = (b_ts | timestamp_custom('%Y-%m-%d', true)) if b_ts > 0 else '' %}
+                {% set b_int = (b_iso.replace('-', '') | int(0)) if b_iso else 0 %}
+                {% set b_m_int = (b_iso[:7].replace('-', '') | int(0)) if b_iso else 0 %}
+                {% set existing = (state_attr('sensor.mg_charging_pool_1', 'rows') or state_attr('sensor.mg_charging_data_pool_1', 'rows') or [])
+                                + (state_attr('sensor.mg_charging_pool_2', 'rows') or state_attr('sensor.mg_charging_data_pool_2', 'rows') or []) %}
+                {% set ns = namespace(rows=[], changed=false, csv_rows=[], m_bms=0) %}
+                {% for r in existing %}
+                  {% if r is sequence and (r | length) >= 8 %}
+                    {% set r_pad = (r | list) + ([0] if (r | length) == 8 else []) %}
+                    {% set r_pad = (r_pad + ([0, 0, 0, 0, none] if (r_pad | length) == 9 else []))[:14] %}
+                    {% if (r_pad[0] | int(0)) == b_int and b_int > 0 %}
+                      {% if r_pad[8] | int(0) == 0 or r_pad[13] != 100 %}
+                        {% set ns.changed = true %}
+                      {% endif %}
+                      {% set r_upd = r_pad[:8] + [1] + r_pad[9:13] + [100] %}
+                      {% set ns.rows = ns.rows + [r_upd] %}
+                      {% set ns.csv_rows = [[b_iso, r_upd[1], r_upd[2], r_upd[3], r_upd[4], r_upd[5], r_upd[6], r_upd[7], none, none, none, none, 1, 100]] %}
+                    {% else %}
+                      {% set ns.rows = ns.rows + [r_pad] %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% for r in ns.rows %}
+                  {% if ((r[0] | int(0)) // 100) == b_m_int and (r[8] | int(0)) > 0 %}
+                    {% set ns.m_bms = ns.m_bms + 1 %}
+                  {% endif %}
+                {% endfor %}
+                {% set m_existing = state_attr('sensor.mg_charging_monthly_archive', 'rows') or state_attr('sensor.mg_charging_monthly_archive_20y', 'rows') or [] %}
+                {% set m_ns = namespace(rows=[], changed=false) %}
+                {% if ns.changed and b_m_int > 0 %}
+                  {% for mr in m_existing %}
+                    {% if mr is sequence and (mr | length) >= 8 %}
+                      {% set m_pad = (mr | list) + ([0, 0, 0] if (mr | length) == 8 else []) %}
+                      {% set m_pad = (m_pad + ([0] if (m_pad | length) == 11 else []))[:12] %}
+                      {% if (m_pad[0] | int(0)) == b_m_int and (m_pad[11] | int(0)) < ns.m_bms %}
+                        {% set m_ns.rows = m_ns.rows + [m_pad[:11] + [ns.m_bms]] %}
+                        {% set m_ns.changed = true %}
+                      {% else %}
+                        {% set m_ns.rows = m_ns.rows + [m_pad] %}
+                      {% endif %}
+                    {% endif %}
+                  {% endfor %}
+                {% endif %}
+                {% set sorted_rows = ns.rows | sort(attribute='0', reverse=true) | list %}
+                {{ {
+                  'changed': ns.changed,
+                  'p1': sorted_rows[:185],
+                  'p2': sorted_rows[185:370],
+                  'csv_rows': ns.csv_rows,
+                  'm_changed': m_ns.changed,
+                  'm_rows': m_ns.rows[:240]
+                } }}
+          - if:
+              - condition: template
+                value_template: "{{ bms_sync.changed }}"
+            then:
+              - event: mg_charging_pool_updated
+                event_data:
+                  p1: "{{ bms_sync.p1 }}"
+                  p2: "{{ bms_sync.p2 }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ (bms_sync.csv_rows | length) > 0 }}"
+                then:
+                  - action: shell_command.mg_charging_upsert_csv
+                    continue_on_error: true
+                    data:
+                      rows_json: "{{ bms_sync.csv_rows | to_json }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ bms_sync.m_changed }}"
+                then:
+                  - event: mg_charging_monthly_archive_updated
+                    event_data:
+                      rows: "{{ bms_sync.m_rows }}"
+    mode: queued
+    max: 5
+
+  - id: mg_smart_charging_track_full_charge
+    alias: "MG Smart Charging: Track 100% charge & BMS balancing time"
+    description: >-
+      Tracks when the battery reaches 100% (SoC >= 99.5%) while plugged in/charging
+      and verifies whether it remains parked at 100% long enough for BMS cell balancing
+      before unplugging or driving off.
+    triggers:
+      - trigger: state
+        entity_id: sensor.YOUR_MG_PREFIX_state_of_charge
+        not_to:
+          - unknown
+          - unavailable
+        id: soc
+      - trigger: state
+        entity_id: switch.YOUR_MG_PREFIX_charging
+        not_to:
+          - unknown
+          - unavailable
+        id: chg
+      - trigger: state
+        entity_id: binary_sensor.YOUR_MG_PREFIX_charging_gun_state
+        to: "off"
+        id: unplug
+      - trigger: state
+        entity_id: binary_sensor.YOUR_MG_PREFIX_engine_status
+        to: "on"
+        id: drive
+      - trigger: time_pattern
+        minutes: "/1"
+        id: tick
+    actions:
+      - variables:
+          soc: "{{ states('sensor.YOUR_MG_PREFIX_state_of_charge') | float(-1) }}"
+          is_chg: "{{ is_state('switch.YOUR_MG_PREFIX_charging', 'on') or (states('sensor.YOUR_MG_PREFIX_charging_power') | float(0) > 0.2) }}"
+          is_plug: "{{ is_state('binary_sensor.YOUR_MG_PREFIX_charging_gun_state', 'on') }}"
+          is_drv: "{{ is_state('binary_sensor.YOUR_MG_PREFIX_engine_status', 'on') }}"
+          req_min: "{{ states('input_number.mg_charging_bms_balance_min') | int(20) }}"
+          bms_ent: "{{ 'sensor.mg_charging_last_full_charge' if states.sensor.mg_charging_last_full_charge is not none else 'sensor.mg_charging_last_full_100_charge' }}"
+          pending_hit_raw: "{{ state_attr(bms_ent, 'pending_hit_at') }}"
+          pending_hit_at: "{{ none if pending_hit_raw in [none, '', 'None', 'none', 'unknown', 'unavailable'] else pending_hit_raw }}"
+          pending_bal: "{{ state_attr(bms_ent, 'pending_balanced') | default(false, true) | bool(false) }}"
+          prev_bal_raw: "{{ state_attr(bms_ent, 'last_balanced_at') }}"
+          prev_bal_at: "{{ none if prev_bal_raw in [none, '', 'None', 'none', 'unknown', 'unavailable'] else prev_bal_raw }}"
+          prev_bal_min: "{{ state_attr(bms_ent, 'last_balanced_minutes') }}"
+          prev_100_raw: "{{ state_attr(bms_ent, 'last_100_at') }}"
+          prev_100_at: "{{ none if prev_100_raw in [none, '', 'None', 'none', 'unknown', 'unavailable'] else prev_100_raw }}"
+          prev_100_min: "{{ state_attr(bms_ent, 'last_100_minutes') | int(-1) }}"
+          prev_reason_raw: "{{ state_attr(bms_ent, 'balance_reason') }}"
+          prev_reason: "{{ none if prev_reason_raw in [none, '', 'None', 'none', 'unknown', 'unavailable'] else prev_reason_raw }}"
+          now_iso: "{{ now().isoformat() }}"
+          now_ts: "{{ as_timestamp(now()) }}"
+          sw_off_recently: >-
+            {% set sw = states.switch.YOUR_MG_PREFIX_charging %}
+            {{ sw is not none and sw.state == 'off' and (now_ts - as_timestamp(sw.last_changed, 0)) < 180 }}
+          recent_bal: "{{ prev_bal_at is not none and (now_ts - as_timestamp(prev_bal_at, 0)) < 600 }}"
+      - if:
+          - condition: template
+            value_template: "{{ pending_hit_at is none and soc >= 99.5 and is_plug and not is_drv and not is_chg and (trigger.id == 'chg' or sw_off_recently) and not recent_bal }}"
+        then:
+          - event: mg_charging_full_charge_updated
+            event_data:
+              last_balanced_at: "{{ now_iso }}"
+              last_balanced_minutes: 0
+              last_100_at: "{{ now_iso }}"
+              last_100_status: "balanced"
+              last_100_minutes: 0
+              last_100_required: "{{ req_min }}"
+              balance_reason: "auto_finish"
+              pending_hit_at: "{{ none }}"
+              pending_balanced: false
+          - event: mg_charging_bms_logged
+            event_data:
+              balanced: true
+              minutes: 0
+              required: "{{ req_min }}"
+              reason: "auto_finish"
+        else:
+          - if:
+              - condition: template
+                value_template: "{{ pending_hit_at is none and soc >= 99.5 and is_chg and not is_drv and not recent_bal }}"
+            then:
+              - event: mg_charging_full_charge_updated
+                event_data:
+                  last_balanced_at: "{{ prev_bal_at }}"
+                  last_balanced_minutes: "{{ prev_bal_min }}"
+                  last_100_at: "{{ now_iso }}"
+                  last_100_status: "balancing"
+                  last_100_minutes: 0
+                  last_100_required: "{{ req_min }}"
+                  balance_reason: "{{ prev_reason }}"
+                  pending_hit_at: "{{ now_iso }}"
+                  pending_balanced: false
+            else:
+              - if:
+                  - condition: template
+                    value_template: "{{ pending_hit_at is not none }}"
+                then:
+                  - variables:
+                      hit_ts: "{{ as_timestamp(pending_hit_at, now_ts) }}"
+                      held_min: "{{ ([0, ((now_ts - hit_ts) / 60)] | max) | round(0) | int }}"
+                      auto_finished: "{{ not is_chg and is_plug and not is_drv and (soc < 0 or soc >= 98.5) }}"
+                      ended: "{{ is_drv or (not is_plug and not is_chg) or (soc >= 0 and soc < 98.5) }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ auto_finished and not pending_bal }}"
+                    then:
+                      - event: mg_charging_full_charge_updated
+                        event_data:
+                          last_balanced_at: "{{ now_iso }}"
+                          last_balanced_minutes: "{{ held_min }}"
+                          last_100_at: "{{ prev_100_at or pending_hit_at }}"
+                          last_100_status: "balanced"
+                          last_100_minutes: "{{ held_min }}"
+                          last_100_required: "{{ req_min }}"
+                          balance_reason: "auto_finish"
+                          pending_hit_at: "{{ none }}"
+                          pending_balanced: false
+                      - event: mg_charging_bms_logged
+                        event_data:
+                          balanced: true
+                          minutes: "{{ held_min }}"
+                          required: "{{ req_min }}"
+                          reason: "auto_finish"
+                    else:
+                      - if:
+                          - condition: template
+                            value_template: "{{ ended }}"
+                        then:
+                          - if:
+                              - condition: template
+                                value_template: "{{ pending_bal or held_min >= req_min }}"
+                            then:
+                              - event: mg_charging_full_charge_updated
+                                event_data:
+                                  last_balanced_at: "{{ prev_bal_at if pending_bal else now_iso }}"
+                                  last_balanced_minutes: "{{ held_min }}"
+                                  last_100_at: "{{ prev_100_at or pending_hit_at }}"
+                                  last_100_status: "balanced"
+                                  last_100_minutes: "{{ held_min }}"
+                                  last_100_required: "{{ req_min }}"
+                                  balance_reason: "{{ prev_reason if pending_bal else 'time_held' }}"
+                                  pending_hit_at: "{{ none }}"
+                                  pending_balanced: false
+                              - if:
+                                  - condition: template
+                                    value_template: "{{ not pending_bal }}"
+                                then:
+                                  - event: mg_charging_bms_logged
+                                    event_data:
+                                      balanced: true
+                                      minutes: "{{ held_min }}"
+                                      required: "{{ req_min }}"
+                                      reason: "time_held"
+                            else:
+                              - event: mg_charging_full_charge_updated
+                                event_data:
+                                  last_balanced_at: "{{ prev_bal_at }}"
+                                  last_balanced_minutes: "{{ prev_bal_min }}"
+                                  last_100_at: "{{ prev_100_at or pending_hit_at }}"
+                                  last_100_status: "insufficient"
+                                  last_100_minutes: "{{ held_min }}"
+                                  last_100_required: "{{ req_min }}"
+                                  balance_reason: "{{ prev_reason }}"
+                                  pending_hit_at: "{{ none }}"
+                                  pending_balanced: false
+                              - event: mg_charging_bms_logged
+                                event_data:
+                                  balanced: false
+                                  minutes: "{{ held_min }}"
+                                  required: "{{ req_min }}"
+                                  reason: "interrupted"
+                        else:
+                          - if:
+                              - condition: template
+                                value_template: "{{ held_min >= req_min and not pending_bal }}"
+                            then:
+                              - event: mg_charging_full_charge_updated
+                                event_data:
+                                  last_balanced_at: "{{ now_iso }}"
+                                  last_balanced_minutes: "{{ held_min }}"
+                                  last_100_at: "{{ prev_100_at or pending_hit_at }}"
+                                  last_100_status: "balanced"
+                                  last_100_minutes: "{{ held_min }}"
+                                  last_100_required: "{{ req_min }}"
+                                  balance_reason: "time_held"
+                                  pending_hit_at: "{{ pending_hit_at }}"
+                                  pending_balanced: true
+                              - event: mg_charging_bms_logged
+                                event_data:
+                                  balanced: true
+                                  minutes: "{{ held_min }}"
+                                  required: "{{ req_min }}"
+                                  reason: "time_held"
+                            else:
+                              - if:
+                                  - condition: template
+                                    value_template: "{{ held_min != prev_100_min and (held_min < req_min or (held_min <= (req_min + 60) and held_min % 5 == 0)) }}"
+                                then:
+                                  - event: mg_charging_full_charge_updated
+                                    event_data:
+                                      last_balanced_at: "{{ now_iso if pending_bal else prev_bal_at }}"
+                                      last_balanced_minutes: "{{ held_min if pending_bal else prev_bal_min }}"
+                                      last_100_at: "{{ prev_100_at or pending_hit_at }}"
+                                      last_100_status: "{{ 'balanced' if pending_bal else 'balancing' }}"
+                                      last_100_minutes: "{{ held_min }}"
+                                      last_100_required: "{{ req_min }}"
+                                      balance_reason: "{{ prev_reason }}"
+                                      pending_hit_at: "{{ pending_hit_at }}"
+                                      pending_balanced: "{{ pending_bal }}"
+    mode: single
+
   - id: mg_smart_charging_track_settings_history
     alias: "MG Smart Charging: Track Settings & Multi-Day Undo"
     description: "Initializes unset defaults and snapshots setting changes (5s debounce) for undo & daily restore."
@@ -1983,6 +3590,11 @@ automation:
             input_number.mg_default_charging_power: 7.5
             input_number.mg_stale_data_timeout: 25.0
             input_select.mg_charging_temp_source: 'Custom first (Fallback Weather)'
+            input_number.mg_charging_grid_price: 0.30
+            input_number.mg_charging_solar_price: 0.00
+            input_number.mg_charging_manual_solar_share: 0
+            input_select.mg_charging_cost_source: 'Grid only (100% Grid)'
+            input_number.mg_charging_bms_balance_min: 20
       - if:
           - condition: trigger
             id: startup
