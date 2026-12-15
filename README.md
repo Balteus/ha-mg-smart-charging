@@ -4,8 +4,16 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 - **Configurable Charge Limit (20%–100%, 5% steps)** with automatic charging stop when the target State of Charge (SoC) is reached.
 - **100% Override Toggle** to temporarily bypass the charge limit for full charges.
 - **Average AC Charging Power Learning** after completed sessions to estimate remaining charging time and finish time accurately, even before live power is reported.
-- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (optionally separating battery-sourced vs. grid-sourced preheat energy when `ha-mg-smart-preheat` is installed, so only battery-sourced preheat is deducted from driving consumption).
+- **Daily & Monthly Consumption Overview** tracking daily charged energy, driven distance, average outdoor temperature, and `kWh/100km` across a 30-day and 12-month rolling history (optionally separating battery-sourced vs. grid-sourced preheat energy when [ha-mg-smart-preheat](https://github.com/Balteus/ha-mg-smart-preheat) is installed, so only battery-sourced preheat is deducted from driving consumption).
 - **Clean Charging Dashboard** with a full-width top status bar (outdoor temp, SoC, BMS range + real-consumption-based range estimate `(~XXX km)`, symbol-only target state), live battery & charging metrics, dual-Y 30-day chart (`kWh/100km` vs. `°C`), responsive mobile log placement, and a one-time **Sensors & Notification** + **Multi-Day Undo** footer.
+
+> [!TIP]
+> **Central Installation (Recommended):** You can install and automatically keep **MG Smart Charging**, **[MG Smart Preheat](https://github.com/Balteus/ha-mg-smart-preheat)**, and the combined **MG Cockpit** dashboard up to date from one place using the **[HA MG Smart Suite](https://github.com/Balteus/ha-mg-smart-suite)** Home Assistant Add-on.
+
+## Related Projects
+
+- **[HA MG Smart Suite](https://github.com/Balteus/ha-mg-smart-suite)** *(Recommended)* – Central Home Assistant OS / Supervised Add-on for one-click installation, configuration, and automatic updates of **MG Smart Charging**, **MG Smart Preheat**, and the combined 5-tab **MG Cockpit** dashboard.
+- **[HA MG Smart Preheat](https://github.com/Balteus/ha-mg-smart-preheat)** – Weather-aware frost detection, dynamic departure timer, cabin heating & defrost, and preheat energy tracking (automatically syncs weather/notification settings and shares preheat energy data with MG Smart Charging).
 
 ## Screenshots
 
@@ -23,13 +31,23 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
 
 1. A working MG / SAIC iSMART integration in Home Assistant (e.g., `sensor.<prefix>_state_of_charge`, `switch.<prefix>_charging`).
 2. [`apexcharts-card`](https://github.com/RomRider/apexcharts-card) (via HACS) for the combined dual-Y-axis Consumption vs. Temperature chart.
-3. Home Assistant packages enabled in `configuration.yaml`:
+3. *(Standalone / Manual only)* Home Assistant packages enabled in `configuration.yaml` *(configured automatically when using **HA MG Smart Suite**)*:
    ```yaml
    homeassistant:
      packages: !include_dir_named packages
    ```
 
 ## Installation
+
+### Option 1: Central Installation via HA MG Smart Suite (Recommended)
+
+If you run **Home Assistant OS** or **Home Assistant Supervised**, the easiest way to install and automatically update **MG Smart Charging** (optionally alongside **[MG Smart Preheat](https://github.com/Balteus/ha-mg-smart-preheat)** and the combined **MG Cockpit** dashboard) is centrally via the **[HA MG Smart Suite](https://github.com/Balteus/ha-mg-smart-suite)** Add-on:
+
+1. Open **[HA MG Smart Suite](https://github.com/Balteus/ha-mg-smart-suite)** and add the Add-on repository to Home Assistant.
+2. Install **MG Smart Suite**, choose your language (`en` / `de`) and desired modules (`enable_charging`, `enable_preheat`, `enable_cockpit`), and start the add-on.
+3. Enable **Auto update** so future updates to all selected modules are applied automatically.
+
+### Option 2: Standalone / Manual Installation (Container, Core, or Custom Setup)
 
 1. Copy `deploy.env.example` to `deploy.env`:
    ```bash
@@ -48,7 +66,9 @@ A Home Assistant package and dashboard (**MG Charging**) to simplify charging yo
      ```
 4. Restart Home Assistant (or reload Automations, Template Entities, and Input Helpers).
 
-## Dashboard Setup
+## Dashboard Setup (Standalone / Manual)
+
+*(Skip this section if you installed via **HA MG Smart Suite** — the add-on registers the dashboard automatically when `manage_configuration_yaml` is enabled.)*
 
 Home Assistant does not automatically register YAML files placed in `dashboards/`. Choose one of these two options:
 
